@@ -65,7 +65,7 @@ def digest(file):
 
 
 CACHE_FILES = ("source.png", "geometry.npz", "fit.json")
-CACHE_VERSION = "GNM-Head-v4-portrait-1"
+CACHE_VERSION = "GNM-Head-v4-portrait-2"
 
 
 def cache_valid(job, fit):

@@ -808,12 +808,12 @@ def solve_standalone_head(head):
                 ok_sv = surface[svids]
                 # On the midline anterior profile (|x| < 18mm), let the exact photographed side
                 # silhouette govern Z instead of noisy edge_xxs landmarks!
-                # Boost ear landmarks so 3D ear aligns 1-to-1 with side photo ear texture!
+                # Keep side ear landmarks light so ear_detail.refine handles exact ear geometry!
                 mid_fade = _ramp(np.abs(template_mm[svids[ok_sv], 0]), 10.0, 24.0)
                 is_ear_s = groups["ears"][svids[ok_sv]]
-                ear_boost_s = np.where(is_ear_s, 3.2, 1.0)
-                w_sz = w_s[ok_sv] * (0.12 + 0.95 * mid_fade) * ear_boost_s
-                w_sy = w_s[ok_sv] * np.where(is_ear_s, 2.2, 0.25)
+                ear_scale_s = np.where(is_ear_s, 0.45, 1.0)
+                w_sz = w_s[ok_sv] * mid_fade * ear_scale_s
+                w_sy = w_s[ok_sv] * np.where(is_ear_s, 0.45, 0.25)
                 np.add.at(pin[2], svids[ok_sv], w_sz)
                 np.add.at(rhs[2], svids[ok_sv], w_sz * dyz_c[ok_sv, 1])
                 np.add.at(pin[1], svids[ok_sv], w_sy)
@@ -840,13 +840,15 @@ def solve_standalone_head(head):
                 dz_c = np.clip(dz_mm, -5.5, 5.5)
                 is_ant = (np.arange(len(vals_s)) % 2 == 0) if sign_s > 0 else (np.arange(len(vals_s)) % 2 == 1)
                 lash_w = _eyelash_mask(levels_s[rows_s], proj_s, groups, scale_s)
+                # Smooth one-sided eyelash gate (no hard step!): inward radix pulls pass smoothly
+                eff_lash = np.maximum(lash_w, _ramp(dz_mm, 0.2, -1.6))
                 # Fade horizontal Z pulls near the very top of the skull dome (eliminates 11:30 faceted bump!)
                 y_frac_s = (levels_s[rows_s] - s_top) / head_h_s
                 dome_fade_s = _ramp(y_frac_s, 0.025, 0.095)
                 lip_chin_lo = float(proj_s[groups["middle_brow_region"], 1].min()) - 4.0 * scale_s
                 lip_chin_hi = chin_y_s + 4.0 * scale_s
                 in_feature = (levels_s[rows_s] >= lip_chin_lo) & (levels_s[rows_s] <= lip_chin_hi)
-                ant_wt = np.where(in_feature, 8.2, 2.6) * lash_w * dome_fade_s
+                ant_wt = np.where(in_feature, 9.2, 2.8) * eff_lash * dome_fade_s
                 nape_y_lo = float(proj_s[groups["ears"], 1].mean())
                 in_nape = levels_s[rows_s] >= nape_y_lo
                 post_wt = np.where(in_nape, 3.4, 2.2) * dome_fade_s
@@ -858,13 +860,12 @@ def solve_standalone_head(head):
                 np.add.at(rhs[2], bi_s, wb * dz_c)
 
             # Exact 2D (Y, Z) closest-point contour matching for:
-            # 1) Anterior midline nose bridge, upturned tip, columella, philtrum, lips & chin
+            # 1) Anterior midline nose bridge/radix, upturned tip, columella, philtrum, lips & chin
             if side_contour_pts is not None:
                 pinv_yz_c = np.linalg.pinv(mat_s[1:])
-                # Anterior facial midline (wider slightly on nasal tip & upper lip so tip projects cleanly!)
                 mid_ant_m = (
-                    skin_no_ear & (np.abs(tx) < 6.0) & (tz > 80.0)
-                    & (ty > 180.0) & (ty < 318.0)
+                    skin_no_ear & (np.abs(tx) < 6.5) & (tz > 80.0)
+                    & (ty > 180.0) & (ty < 316.0)
                 )
                 mid_ant_ids = np.flatnonzero(mid_ant_m)
                 if len(mid_ant_ids) >= 8:
@@ -881,17 +882,20 @@ def solve_standalone_head(head):
                     if len(c_ant) >= 20:
                         d_ant, near_ant = cKDTree(c_ant).query(p_mid)
                         d_ant_mm = d_ant / scale_s
-                        ok_a = (d_ant_mm < 10.0) & (lash_mid > 0.35)
+                        err_a2_all = c_ant[near_ant] - p_mid
+                        dyz_all = err_a2_all @ pinv_yz_c
+                        # Smooth one-sided eyelash gate: inward radix pulls pass smoothly without a crease!
+                        eff_lash_m = np.maximum(lash_mid, _ramp(dyz_all[:, 1], 0.2, -1.6))
+                        ok_a = (d_ant_mm < 10.0) & (eff_lash_m > 0.25)
                         if ok_a.any():
-                            err_a2 = c_ant[near_ant[ok_a]] - p_mid[ok_a]
-                            dyz_a = np.clip(err_a2 @ pinv_yz_c, -4.8, 4.8)
-                            w_a = 5.0 * lash_mid[ok_a] * _huber_weights(d_ant_mm[ok_a], 3.0)
+                            dyz_a = np.clip(dyz_all[ok_a], -5.2, 5.2)
+                            w_a = 5.4 * eff_lash_m[ok_a] * _huber_weights(d_ant_mm[ok_a], 3.0)
                             a_ids = mid_ant_ids[ok_a]
                             np.add.at(pin[2], a_ids, w_a)
                             np.add.at(rhs[2], a_ids, w_a * dyz_a[:, 1])
                             # Apply Y correction strongly on nasal tip / columella / lips (captures upturned nose!)
                             is_nose_lip = (groups["nose_region"] | groups["upper_lip"] | groups["lower_lip"])[a_ids]
-                            w_ay = w_a * np.where(is_nose_lip, 0.72, 0.25)
+                            w_ay = w_a * np.where(is_nose_lip, 0.78, 0.25)
                             np.add.at(pin[1], a_ids, w_ay)
                             np.add.at(rhs[1], a_ids, w_ay * dyz_a[:, 0])
 
@@ -953,18 +957,20 @@ def solve_standalone_head(head):
         step_delta = _symmetric_delta(step_delta, mirror, surface)
         v_cur[live] += 0.72 * step_delta[live]
 
-    # Smooth glabella micro-polish (eliminates any subtle brow-center ridge in clay!)
+    # Smooth glabella, concave nasal radix & upper nasal-sidewall micro-polish
+    # (gentle Laplacian on the delta v_cur - v_id removes any 1-ring step crease while preserving
+    # the natural template nasal bridge curvature!)
     glab_pol = (
-        _ramp(np.abs(tx), 22.0, 10.0)
-        * _ramp(ty, 300.0, 310.0) * (1.0 - _ramp(ty, 326.0, 338.0))
+        _ramp(np.abs(tx), 22.0, 8.0)
+        * _ramp(ty, 282.0, 290.0) * (1.0 - _ramp(ty, 329.0, 340.0))
         * _ramp(tz, 92.0, 112.0) * skin_no_ear
     )
     if np.any(glab_pol > 0.01):
-        for _ in range(3):
-            avg_g = (adj @ v_cur) / deg[:, None]
-            v_cur += (0.38 * glab_pol)[:, None] * (avg_g - v_cur)
-            avg_g = (adj @ v_cur) / deg[:, None]
-            v_cur -= (0.39 * glab_pol)[:, None] * (avg_g - v_cur)
+        d_glab = v_cur - v_id
+        for _ in range(5):
+            avg_dg = (adj @ d_glab) / deg[:, None]
+            d_glab += (0.45 * glab_pol)[:, None] * (avg_dg - d_glab)
+        v_cur = v_id + d_glab
 
     # Gentle oral-fissure lip-seam micro-polish (eliminates any dark closed-lip micro-pinches in clay!)
     lip_pair = (groups["upper_lip"] | groups["lower_lip"]) & skin
@@ -998,7 +1004,7 @@ def solve_standalone_head(head):
                 proj_sc = v_cur @ side_cam[0] + side_cam[1]
                 dy_s = float((proj_sc[skin_no_ear, 1].min() - side_rows[2]) / side_cam[2])
                 if abs(dy_s) < 8.0:
-                    dy_apex = 0.5 * (dy_apex + dy_s)
+                    dy_apex = 0.65 * dy_apex + 0.35 * dy_s
             if abs(dy_apex) < 8.0:
                 top_y_c = float(v_cur[skin_no_ear, 1].max())
                 apex_w = _ramp(v_cur[:, 1], top_y_c - 42.0, top_y_c) * skin_no_ear

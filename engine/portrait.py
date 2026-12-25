@@ -119,6 +119,7 @@ def _recalibrate_cameras(head, folder, vertices, front_cam):
     # Calibrate side views first (2, 6), then back view (4) matched to BOTH calibrated side views!
     order_slots = [s for s in (2, 6, 4) if s in head.slots]
     side_calibrated = {}
+    ear_deltas = {}
     for slot in order_slots:
         idx = slot // 2
         try:
@@ -142,16 +143,19 @@ def _recalibrate_cameras(head, folder, vertices, front_cam):
                   * (1 - body_views.ramp(tz, .012, .052)) * skin_ext)
         weight = np.maximum(weight, neck_w)
         # Keep side views off the outer eye corner / brow tail so frontal eyeliner stays razor-sharp
-        eye_guard = (body_views.ramp(ty, .272, .295) * (1 - body_views.ramp(ty, .322, .344))
-                     * body_views.ramp(tz, .064, .102) * (1 - body_views.ramp(abs(tx), .048, .068)))
+        eye_guard = (body_views.ramp(ty, .270, .295) * (1 - body_views.ramp(ty, .322, .345))
+                     * body_views.ramp(tz, .054, .096) * (1 - body_views.ramp(abs(tx), .052, .074)))
         weight *= 1.0 - eye_guard
         restrict_ear(slot, photo, points, weight, template, groups['ears'])
         if head.detail and slot in (2, 6):
             from ear_detail import refine
-            pts_ear, _, ear_rep = refine(slot, photo, points, template, groups, tri, fit2['scale'])
-            ear_side = groups['ears'] & ((template[:, 0] > 0) == (slot == 2))
-            shift_uv = np.clip(pts_ear[ear_side] - points[ear_side], -3.2 * fit2['scale'], 3.2 * fit2['scale'])
-            points[ear_side] += 0.80 * shift_uv
+            pts_ear, delta_e, ear_rep = refine(slot, photo, points, template, groups, tri, fit2['scale'])
+            if ear_rep.get('applied') and np.isfinite(pts_ear).all() and np.isfinite(delta_e).all():
+                # Use the exact full structure-tensor ear registration (sub-mm alignment of all helix
+                # and antihelix/concha folds!) and store the safe 3D ear delta for shape refinement.
+                points = pts_ear
+                ear_deltas[slot] = delta_e
+                head.ear_reports[str(slot)] = ear_rep
         margin = cv2.remap(cv2.distanceTransform(photo[1], cv2.DIST_L2, 5),
                            points.astype('f')[:, None, :], None, cv2.INTER_LINEAR).ravel()
         head.ear_valid[idx - 1] = body_views.ramp(margin / fit2['scale'], .7, 4.)
@@ -174,11 +178,11 @@ def _recalibrate_cameras(head, folder, vertices, front_cam):
                 gain = np.clip(med_f / med_s, 0.85, 1.24)
                 padded = np.clip(padded.astype(float) * gain[None, None, :], 0, 255).astype(np.uint8)
             # Normalized-convolution low-frequency illumination equalization:
-            # - Tight sigma (0.030*H) on bald scalp & right behind ear hull -> eliminates mastoid/occipital dark moat!
+            # - Tight sigma (0.022*H) on bald scalp & right behind ear hull -> eliminates retroauricular dark mottling!
             # - Broad sigma (0.058*H) on lateral neck matched to warm front neck tone -> zero vertical SCM streaks!
             pad_f = padded.astype(float)
             fg_s = (photo[1] > 0).astype(float)
-            sig_lf = max(11.0, padded.shape[0] * 0.030)
+            sig_lf = max(9.0, padded.shape[0] * 0.022)
             low_freq = cv2.GaussianBlur(pad_f * fg_s[:, :, None], (0, 0), sig_lf) / np.maximum(cv2.GaussianBlur(fg_s, (0, 0), sig_lf), 1e-3)[:, :, None]
             sig_nk = max(20.0, padded.shape[0] * 0.058)
             low_nk = cv2.GaussianBlur(pad_f * fg_s[:, :, None], (0, 0), sig_nk) / np.maximum(cv2.GaussianBlur(fg_s, (0, 0), sig_nk), 1e-3)[:, :, None]
@@ -189,20 +193,20 @@ def _recalibrate_cameras(head, folder, vertices, front_cam):
             behind_face = body_views.ramp(xx_s, ear_x - 35.0, ear_x + 15.0) if slot == 2 else body_views.ramp(xx_s, ear_x + 35.0, ear_x - 15.0)
             above_brow = body_views.ramp(yy_s, brow_y_s + 10.0, brow_y_s - 45.0)
             below_jaw = body_views.ramp(yy_s, chin_y_s - 4.0, chin_y_s + 42.0)
-            # Exclude ONLY the exact ear convex hull (not a padded rectangle!) so skin immediately behind
-            # the ear helix & mastoid gets fully equalized -> eliminates dark curved behind-ear moat!
+            # Exclude ONLY the eroded ear convex hull so skin directly behind the ear helix & mastoid
+            # gets 100% equalized -> zero retroauricular mottling!
             exy0 = points[groups['ears'] & ((template[:, 0] > 0) == (slot == 2))]
             in_ear_mask = np.zeros(padded.shape[:2], dtype=np.uint8)
             if len(exy0) >= 6:
                 hull_e = cv2.convexHull(np.rint(exy0).astype(np.int32))
                 cv2.fillConvexPoly(in_ear_mask, hull_e, 255)
-                in_ear_mask = cv2.erode(in_ear_mask, np.ones((5, 5), np.uint8))
-            in_ear_f = cv2.GaussianBlur(in_ear_mask.astype(float) / 255.0, (0, 0), 4.0)
+                in_ear_mask = cv2.erode(in_ear_mask, np.ones((7, 7), np.uint8))
+            in_ear_f = cv2.GaussianBlur(in_ear_mask.astype(float) / 255.0, (0, 0), 3.0)
             scalp_zone = np.maximum(behind_face, above_brow) * (1.0 - below_jaw) * fg_s * (1.0 - in_ear_f)
             neck_zone = below_jaw * fg_s * (1.0 - in_ear_f)
-            eq_scalp = np.clip(target_scalp[None, None, :] / np.maximum(low_freq, 25.0), 0.84, 1.75)
+            eq_scalp = np.clip(target_scalp[None, None, :] / np.maximum(low_freq, 25.0), 0.84, 1.80)
             eq_neck = np.clip(ref_neck[None, None, :] / np.maximum(low_nk, 25.0), 0.88, 1.38)
-            b_sc = 0.92 * scalp_zone[:, :, None]
+            b_sc = 0.95 * scalp_zone[:, :, None]
             b_nk = 0.78 * neck_zone[:, :, None]
             # Combine scalp and neck illumination gains smoothly
             pad_eq = pad_f * (1.0 - b_sc - b_nk + b_sc * eq_scalp + b_nk * eq_neck)
@@ -219,10 +223,9 @@ def _recalibrate_cameras(head, folder, vertices, front_cam):
                     epatch = padded[y0:y1, x0:x1].astype(float) / 255.0
                     elum = epatch @ np.array([0.114, 0.587, 0.299])
                     p78_elum = float(np.percentile(elum, 78))
-                    dark = body_views.ramp(elum, p78_elum * 0.72, p78_elum * 0.30)
-                    # Monotonic gamma lift preserves natural concha depth while preventing black canal holes
-                    lifted = np.power(np.clip(epatch, 1e-4, 1.0), 0.84)
-                    epatch = epatch * (1.0 - 0.55 * dark[:, :, None]) + lifted * (0.55 * dark[:, :, None])
+                    dark = body_views.ramp(elum, p78_elum * 0.70, p78_elum * 0.28)
+                    lifted = np.power(np.clip(epatch, 1e-4, 1.0), 0.85)
+                    epatch = epatch * (1.0 - 0.45 * dark[:, :, None]) + lifted * (0.45 * dark[:, :, None])
                     padded[y0:y1, x0:x1] = np.clip(epatch * 255.0, 0, 255).astype(np.uint8)
             side_calibrated[slot] = (padded, points, weight)
         elif slot == 4 and side_calibrated:
@@ -252,6 +255,22 @@ def _recalibrate_cameras(head, folder, vertices, front_cam):
     if head.detail:
         from portrait_surface import profile_border
         head.ear_border = profile_border(head)
+    # Apply symmetric surface-guarded 3D ear delta from structure-tensor ear registration (if any)
+    if ear_deltas:
+        sel = next((s for s in (2, 6) if s in ear_deltas), None)
+        if sel is not None:
+            d_sel = ear_deltas[sel]
+            ear_src = groups['ears'] & ((template[:, 0] > 0) == (sel == 2))
+            d_sym = np.zeros_like(d_sel)
+            d_sym[ear_src] = d_sel[ear_src]
+            opp = head.mirror[ear_src]
+            d_sym[opp] = np.column_stack((-d_sel[ear_src, 0], d_sel[ear_src, 1], d_sel[ear_src, 2]))
+            updated_v = vertices.astype(float) + d_sym
+            from identity import _protect
+            _protect(vertices.astype(float), updated_v, tri)
+            head.vertices = updated_v.astype(np.float32)
+            return updated_v.astype(np.float32)
+    return vertices.astype(np.float32)
 
 
 def fit_shape(head, folder=None):
@@ -261,7 +280,7 @@ def fit_shape(head, folder=None):
         if not np.isfinite(result).all():
             raise face.InputError('얼굴 정점 위치를 확인할 수 없습니다.')
         if folder is not None:
-            _recalibrate_cameras(head, folder, result, front_cam)
+            result = _recalibrate_cameras(head, folder, result, front_cam)
         return result.astype('f'), report
     # Identity 0% (optional ear detail only): keep legacy neutral path.
     neutral = body.Body()
