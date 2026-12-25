@@ -954,10 +954,15 @@ def solve_standalone_head(head):
             v_cur += (0.42 * dome_pol)[:, None] * (avg_d - v_cur)
             avg_d = (adj @ v_cur) / deg[:, None]
             v_cur -= (0.44 * dome_pol)[:, None] * (avg_d - v_cur)
-        # Re-anchor crown apex Y smoothly after Taubin so crown height stays dead-on the photo!
+        # Re-anchor crown apex Y smoothly after Taubin (averaging front & side apex when both exist!)
         if front_sil is not None and front_cam is not None:
             proj_c = _project_front(v_cur, *front_cam)
             dy_apex = float((proj_c[skin_no_ear, 1].min() - front_sil[2]) / front_cam[0])
+            if side_cam is not None and side_rows is not None:
+                proj_sc = v_cur @ side_cam[0] + side_cam[1]
+                dy_s = float((proj_sc[skin_no_ear, 1].min() - side_rows[2]) / side_cam[2])
+                if abs(dy_s) < 8.0:
+                    dy_apex = 0.5 * (dy_apex + dy_s)
             if abs(dy_apex) < 8.0:
                 top_y_c = float(v_cur[skin_no_ear, 1].max())
                 apex_w = _ramp(v_cur[:, 1], top_y_c - 42.0, top_y_c) * skin_no_ear

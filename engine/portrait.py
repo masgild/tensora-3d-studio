@@ -162,40 +162,40 @@ def _recalibrate_cameras(head, folder, vertices, front_cam):
         cheek_ref_m = (groups['left_zygomatic_region'] | groups['right_zygomatic_region']) & skin_ext & (front_w0 > 0.4)
         ref_skin = np.median(front_px0[fh_m if fh_m.sum() >= 20 else cheek_ref_m], axis=0)
         # Unified natural scalp target shared by BOTH side views (2, 6) AND back view (4) -> zero occipital seam!
-        target_scalp = ref_skin * 0.94
+        target_scalp = ref_skin * 0.95
         if slot in (2, 6):
             side_px = cv2.remap(padded, points.astype('f')[:, None, :], None, cv2.INTER_LINEAR, borderMode=cv2.BORDER_REPLICATE)[:, 0].astype(float)
-            overlap = skin_ext & ~groups['ears'] & (front_w0 > 0.25) & (weight > 0.15) & (ty > 0.20) & (ty < 0.39)
-            if overlap.sum() >= 40:
+            overlap = skin_ext & ~groups['ears'] & (front_w0 > 0.04) & (weight > 0.04) & (ty > 0.19) & (ty < 0.39)
+            if overlap.sum() >= 15:
                 med_f = np.median(front_px0[overlap], axis=0)
                 med_s = np.maximum(np.median(side_px[overlap], axis=0), 10.0)
-                gain = np.clip(med_f / med_s, 0.85, 1.22)
+                gain = np.clip(med_f / med_s, 0.85, 1.24)
                 padded = np.clip(padded.astype(float) * gain[None, None, :], 0, 255).astype(np.uint8)
-                # Normalized-convolution low-frequency illumination (sigma=0.032*H tracks the curved
-                # mastoid/occipital shadow band accurately without bleeding background padding!)
-                pad_f = padded.astype(float)
-                fg_s = (photo[1] > 0).astype(float)
-                sig_lf = max(12.0, padded.shape[0] * 0.032)
-                num_lf = cv2.GaussianBlur(pad_f * fg_s[:, :, None], (0, 0), sig_lf)
-                den_lf = np.maximum(cv2.GaussianBlur(fg_s, (0, 0), sig_lf), 1e-3)
-                low_freq = num_lf / den_lf[:, :, None]
-                ear_x = float(np.median(points[groups['ears'] & ((template[:, 0] > 0) == (slot == 2)), 0]))
-                brow_y_s = float(points[groups['forehead_region'], 1].max())
-                yy_s, xx_s = np.mgrid[0:padded.shape[0], 0:padded.shape[1]]
-                behind_face = body_views.ramp(xx_s, ear_x - 35.0, ear_x + 15.0) if slot == 2 else body_views.ramp(xx_s, ear_x + 35.0, ear_x - 15.0)
-                above_brow = body_views.ramp(yy_s, brow_y_s + 10.0, brow_y_s - 45.0)
-                below_jaw = body_views.ramp(yy_s, float(points[groups['chin_region'], 1].max()) - 5.0, float(points[groups['chin_region'], 1].max()) + 42.0)
-                # Exclude ear bbox from scalp illumination equalization so ear shading stays crisp
-                exy0 = points[groups['ears'] & ((template[:, 0] > 0) == (slot == 2))]
-                ex_lo, ex_hi = exy0[:, 0].min() - 10.0, exy0[:, 0].max() + 10.0
-                ey_lo, ey_hi = exy0[:, 1].min() - 10.0, exy0[:, 1].max() + 10.0
-                in_ear_box = ((xx_s >= ex_lo) & (xx_s <= ex_hi) & (yy_s >= ey_lo) & (yy_s <= ey_hi)).astype(float)
-                in_ear_box = cv2.GaussianBlur(in_ear_box, (0, 0), 7.0)
-                scalp_neck_zone = np.maximum.reduce([behind_face, above_brow, below_jaw]) * fg_s * (1.0 - in_ear_box)
-                eq_gain = np.clip(target_scalp[None, None, :] / np.maximum(low_freq, 25.0), 0.84, 1.65)
-                blend_eq = 0.90 * scalp_neck_zone
-                pad_eq = pad_f * (1.0 - blend_eq[:, :, None] + blend_eq[:, :, None] * eq_gain)
-                padded = np.clip(pad_eq, 0, 255).astype(np.uint8)
+            # ALWAYS run normalized-convolution low-frequency illumination equalization on bald scalp & neck
+            # (never gate behind overlap count! Tracks curved mastoid/occipital shadow cleanly without border bleed!)
+            pad_f = padded.astype(float)
+            fg_s = (photo[1] > 0).astype(float)
+            sig_lf = max(12.0, padded.shape[0] * 0.032)
+            num_lf = cv2.GaussianBlur(pad_f * fg_s[:, :, None], (0, 0), sig_lf)
+            den_lf = np.maximum(cv2.GaussianBlur(fg_s, (0, 0), sig_lf), 1e-3)
+            low_freq = num_lf / den_lf[:, :, None]
+            ear_x = float(np.median(points[groups['ears'] & ((template[:, 0] > 0) == (slot == 2)), 0]))
+            brow_y_s = float(points[groups['forehead_region'], 1].max())
+            yy_s, xx_s = np.mgrid[0:padded.shape[0], 0:padded.shape[1]]
+            behind_face = body_views.ramp(xx_s, ear_x - 35.0, ear_x + 15.0) if slot == 2 else body_views.ramp(xx_s, ear_x + 35.0, ear_x - 15.0)
+            above_brow = body_views.ramp(yy_s, brow_y_s + 10.0, brow_y_s - 45.0)
+            below_jaw = body_views.ramp(yy_s, float(points[groups['chin_region'], 1].max()) - 5.0, float(points[groups['chin_region'], 1].max()) + 42.0)
+            # Exclude ear bbox from scalp illumination equalization so ear shading stays crisp
+            exy0 = points[groups['ears'] & ((template[:, 0] > 0) == (slot == 2))]
+            ex_lo, ex_hi = exy0[:, 0].min() - 10.0, exy0[:, 0].max() + 10.0
+            ey_lo, ey_hi = exy0[:, 1].min() - 10.0, exy0[:, 1].max() + 10.0
+            in_ear_box = ((xx_s >= ex_lo) & (xx_s <= ex_hi) & (yy_s >= ey_lo) & (yy_s <= ey_hi)).astype(float)
+            in_ear_box = cv2.GaussianBlur(in_ear_box, (0, 0), 7.0)
+            scalp_neck_zone = np.maximum.reduce([behind_face, above_brow, below_jaw]) * fg_s * (1.0 - in_ear_box)
+            eq_gain = np.clip(target_scalp[None, None, :] / np.maximum(low_freq, 25.0), 0.84, 1.72)
+            blend_eq = 0.92 * scalp_neck_zone
+            pad_eq = pad_f * (1.0 - blend_eq[:, :, None] + blend_eq[:, :, None] * eq_gain)
+            padded = np.clip(pad_eq, 0, 255).astype(np.uint8)
             # Strictly monotonic soft shadow-toe lift on extreme ear-canal darkness (zero contrast inversion!)
             ear_side = groups['ears'] & ((template[:, 0] > 0) == (slot == 2))
             if ear_side.any():
