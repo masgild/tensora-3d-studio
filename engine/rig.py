@@ -1,12 +1,71 @@
 """GNM 4 native-index transfer to a fitted Studio GLB. No position matching."""
+import argparse
+import json
+import os
 from pathlib import Path
-import json, struct, sys
+import re
+import shutil
+import struct
+import subprocess
+import sys
 import numpy as np
 
 if __package__:
     from .runtime import SHAPES as MODELS
 else:
     from runtime import SHAPES as MODELS
+
+DEFAULT_BLENDER_BIN = Path(
+    "/home/acoin/Desktop/project/fdwh-2/firstdatewithher/godot-mercer/.bin/blender-4.3.2-linux-x64/blender"
+)
+
+
+def _blender_version(binary: Path) -> tuple[int, int, int] | None:
+    try:
+        out = subprocess.check_output(
+            [str(binary), "--version"],
+            stderr=subprocess.STDOUT,
+            text=True,
+            timeout=10,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return None
+    m = re.search(r"Blender\s+(\d+)\.(\d+)\.(\d+)", out)
+    if not m:
+        return None
+    return int(m.group(1)), int(m.group(2)), int(m.group(3))
+
+
+def find_blender_bin(blender_bin: Path | str | None = None) -> Path:
+    """Discover a Blender >= 4.3.0 executable.
+
+    Search order: explicit ``blender_bin`` -> ``BLENDER_BIN`` env ->
+    ``shutil.which("blender")`` (verifying version >= (4, 3, 0)) ->
+    ``DEFAULT_BLENDER_BIN``.
+    """
+    candidates: list[tuple[str, Path]] = []
+    if blender_bin is not None:
+        candidates.append(("explicit blender_bin", Path(blender_bin)))
+    env_bin = os.environ.get("BLENDER_BIN")
+    if env_bin:
+        candidates.append(("BLENDER_BIN", Path(env_bin)))
+    which_bin = shutil.which("blender")
+    if which_bin:
+        candidates.append(("PATH blender", Path(which_bin)))
+    candidates.append(("default Blender 4.3.2", DEFAULT_BLENDER_BIN))
+
+    rejected: list[str] = []
+    for label, cand in candidates:
+        if not cand.exists():
+            rejected.append(f"{label}: {cand} (not found)")
+            continue
+        ver = _blender_version(cand)
+        if ver is not None and ver >= (4, 3, 0):
+            return cand
+        rejected.append(f"{label}: {cand} (version={ver})")
+    raise RuntimeError(
+        "No Blender >= 4.3.0 executable found; checked: " + "; ".join(rejected)
+    )
 
 def require(test,msg='GNM topology mismatch'):
     if not test:raise ValueError(msg)
@@ -140,8 +199,64 @@ def skeleton(pack,ref,vertices,mode):
     if 'pose_correctives_regressor' in ref:meta['poseCorrectives']=pack.block(ref['pose_correctives_regressor'].astype('<f4'))
     return meta,skin,rotations
 
-def build(src,dst,mode):
+def build_face_wrinkle_rig(
+    rig_glb: Path | str,
+    out_dir: Path | str,
+    *,
+    blender_bin: Path | str | None = None,
+    render_validation: bool = False,
+) -> dict:
+    """Build the production Blender 4.3.2 wrinkle rig bundle from a rigged face GLB."""
+    rig_path = Path(rig_glb)
+    out_path = Path(out_dir)
+    out_path.mkdir(parents=True, exist_ok=True)
+    blender = find_blender_bin(blender_bin)
+
+    if __package__:
+        from . import arkit_rig
+        from . import face_wrinkles
+        from . import blender_wrinkle_rig
+    else:
+        import arkit_rig
+        import face_wrinkles
+        import blender_wrinkle_rig
+
+    arkit_deltas = arkit_rig.solve_arkit_basis(cache_path=out_path / "arkit_pca_weights.npz")
+    arkit_bundle = arkit_rig.save_arkit_bundle(
+        out_path / "arkit_bundle.npz",
+        arkit_deltas,
+        rig_glb=rig_path,
+    )
+    bundle_info = face_wrinkles.generate_wrinkle_bundle(rig_path, out_path, arkit_deltas=arkit_deltas)
+    blend_path = blender_wrinkle_rig.build_blend_asset(
+        rig_path,
+        out_path,
+        out_path / "head_wrinkle_rig.blend",
+        blender_bin=blender,
+    )
+    result = {
+        "rig_glb": str(rig_path),
+        "out_dir": str(out_path),
+        "arkit_bundle": str(arkit_bundle),
+        "blend_path": str(blend_path),
+        "blender_bin": str(blender),
+        "bundle": bundle_info,
+    }
+    if render_validation:
+        result["validation"] = blender_wrinkle_rig.render_validation_suite(
+            blend_path,
+            out_path,
+            blender_bin=blender,
+        )
+    return result
+
+
+def build(src, dst, mode, *, wrinkle_out=None, render_validation=False, blender_bin=None):
     require(mode in ('face','body'))
+    if wrinkle_out is not None:
+        require(mode=='face', 'Wrinkle rig is supported for face mode only')
+    src=Path(src)
+    dst=Path(dst)
     pack=Pack(src)
     with np.load(MODELS/('gnm_'+('head' if mode=='face' else mode)+'.npz'),allow_pickle=False) as ref:
         group_names=ref['vertex_group_names'].tolist()
@@ -198,6 +313,34 @@ def build(src,dst,mode):
                 p['targets']=targets
         pack.doc.setdefault('extras',{})['gnm']=meta
         pack.save(dst)
+    if wrinkle_out is not None:
+        return build_face_wrinkle_rig(
+            dst,
+            wrinkle_out,
+            blender_bin=blender_bin,
+            render_validation=render_validation,
+        )
+    return None
+
+
+def _main(argv=None):
+    parser=argparse.ArgumentParser(description='Transfer GNM v4 rig to a fitted Studio GLB.')
+    parser.add_argument('src', type=Path)
+    parser.add_argument('dst', type=Path)
+    parser.add_argument('mode', choices=('face','body'))
+    parser.add_argument('--wrinkle-out', type=Path, default=None)
+    parser.add_argument('--render-validation', action='store_true')
+    parser.add_argument('--blender-bin', type=Path, default=None)
+    args=parser.parse_args(argv)
+    build(
+        args.src,
+        args.dst,
+        args.mode,
+        wrinkle_out=args.wrinkle_out,
+        render_validation=args.render_validation,
+        blender_bin=args.blender_bin,
+    )
+
 
 if __name__=='__main__':
-    build(Path(sys.argv[1]),Path(sys.argv[2]),sys.argv[3])
+    _main()
