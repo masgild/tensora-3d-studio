@@ -171,12 +171,13 @@ def packed_glb(vertices, faces, uv, groups, normals, skin, eyes, cornea, texture
         mesh = trimesh.Trimesh(vertices=vertices[idx], faces=inv.reshape(-1, 3),
                                vertex_normals=normals[idx], process=False)
         if name == "Corneal surface":
-            coat = PBRMaterial(name="Clear cornea", baseColorFactor=[249, 251, 255, 19],
-                               metallicFactor=0., roughnessFactor=.14, alphaMode="BLEND", doubleSided=False)
+            coat = PBRMaterial(name="Clear cornea", baseColorFactor=[255, 255, 255, 1],
+                               metallicFactor=0., roughnessFactor=.015, alphaMode="BLEND", doubleSided=False)
             mesh.visual = TextureVisuals(material=coat)
         elif projection is not None:
             patch, coords = projection
-            inner = PBRMaterial(name=name, baseColorTexture=patch, metallicFactor=0., roughnessFactor=.78)
+            rough = .06 if name == "Eyes" else .78
+            inner = PBRMaterial(name=name, baseColorTexture=patch, metallicFactor=0., roughnessFactor=rough)
             mesh.visual = TextureVisuals(uv=coords[idx], material=inner)
         else:
             mesh.visual = trimesh.visual.ColorVisuals(mesh=mesh, vertex_colors=colors[idx])

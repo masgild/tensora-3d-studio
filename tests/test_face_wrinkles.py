@@ -498,6 +498,40 @@ class TestWrinkleRegionsAndBundle(unittest.TestCase):
                 f"{ch} trough ({trough_min:.4f}) should be deeper than shoulder ({shoulder_max:.4f})",
             )
 
+            # Anatomical orientation & multi-dimple regression checks
+            if ch == "09_chin_dimpling":
+                trough_mask = ((disp < -0.05) & inside).astype(np.uint8)
+                n_labels, _ = cv2.connectedComponents(trough_mask)
+                n_dimples = n_labels - 1  # exclude background label 0
+                self.assertGreaterEqual(
+                    n_dimples,
+                    8,
+                    f"09_chin_dimpling must retain >= 8 distinct negative dimple troughs, got {n_dimples}",
+                )
+            elif ch in ("01_forehead", "02_glabella", "05_lower_eyelid_L", "05_lower_eyelid_R"):
+                gx = cv2.Sobel(disp.astype(np.float32), cv2.CV_64F, 1, 0, ksize=3)
+                gy = cv2.Sobel(disp.astype(np.float32), cv2.CV_64F, 0, 1, ksize=3)
+                mean_gx = float(np.abs(gx[inside]).mean())
+                mean_gy = float(np.abs(gy[inside]).mean())
+                if ch == "02_glabella":
+                    self.assertGreater(
+                        mean_gx,
+                        1.2 * mean_gy,
+                        f"02_glabella should have vertical '11' creases (|gx|={mean_gx:.5f} <= 1.2*|gy|={1.2 * mean_gy:.5f})",
+                    )
+                elif ch == "01_forehead":
+                    self.assertGreater(
+                        mean_gy,
+                        1.3 * mean_gx,
+                        f"01_forehead should have horizontal arches (|gy|={mean_gy:.5f} <= 1.3*|gx|={1.3 * mean_gx:.5f})",
+                    )
+                else:
+                    self.assertGreater(
+                        mean_gy,
+                        1.2 * mean_gx,
+                        f"{ch} should have horizontal crescent folds (|gy|={mean_gy:.5f} <= 1.2*|gx|={1.2 * mean_gx:.5f})",
+                    )
+
         # Verify Left/Right asymmetry (non-mirror-identical organic patterns)
         for base in ("04_crows_feet", "05_lower_eyelid", "06_bunny_lines", "07_nasolabial"):
             disp_l = cv2.imread(str(next(p for p in disp_paths if f"{base}_L" in p.stem)), cv2.IMREAD_UNCHANGED)

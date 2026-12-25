@@ -93,13 +93,13 @@ WRINKLE_REGIONS: tuple[WrinkleRegionSpec, ...] = (
         vertex_groups=("middle_brow_region", "left_brow_region", "right_brow_region"),
         disp_min_m=0.00014,
         disp_max_m=0.00035,
-        disp_amp_m=0.00028,
-        low_freq_amp_m=0.00065,
+        disp_amp_m=0.00022,
+        low_freq_amp_m=0.00042,
         default_c_start=0.012,
         default_c_full=0.065,
         crest_prior_mode="glabella_vertical",
-        trough_sigma_mm=0.88,
-        crease_spacing_mm=5.2,
+        trough_sigma_mm=0.95,
+        crease_spacing_mm=5.4,
         shoulder_ratio=0.42,
         roughness_base=0.45,
         roughness_comp_delta=0.92,
@@ -707,7 +707,7 @@ def build_region_masks(
     raw["02_glabella"] = (
         _smoothstep(0.021, 0.012, ax)
         * _smoothstep(0.301, 0.308, y)
-        * _smoothstep(0.335, 0.325, y)
+        * _smoothstep(0.327, 0.318, y)
         * _smoothstep(0.112, 0.120, z)
     )
     raw["03_nasal_bridge"] = (
@@ -1063,7 +1063,7 @@ def _anatomical_crest_prior(
         dir3[:, 0] = 1.0
         dir3[:, 1] = -2.2 * x
     elif mode == "glabella_vertical":
-        dir3[:, 0] = 0.25 * np.sign(x) * np.clip((y - 0.312) / 0.02, 0.0, 1.0)
+        dir3[:, 0] = 0.14 * np.tanh(x / 0.010) * np.clip((y - 0.312) / 0.018, 0.0, 1.0)
         dir3[:, 1] = 1.0
     elif mode == "nasal_horizontal":
         dir3[:, 0] = 1.0
@@ -1073,7 +1073,7 @@ def _anatomical_crest_prior(
         dir3[:, 1] = y - 0.300
     elif mode == "eyelid_concentric":
         dx = x - side_sign * 0.0308
-        dy = y - 0.3031
+        dy = (y - 0.3031) * 1.4
         dir3[:, 0] = -dy
         dir3[:, 1] = dx
     elif mode == "bunny_oblique":
@@ -1136,7 +1136,14 @@ def _trace_streamlines_and_eval(
     crease_sigmas: list[float] = []
     crease_amps: list[float] = []
 
-    max_creases = 18 if spec.region_id in ("08_perioral", "04_crows_feet") else (10 if spec.region_id == "01_forehead" else 8)
+    if spec.region_id == "02_glabella":
+        max_creases = 6
+    elif spec.region_id in ("08_perioral", "04_crows_feet"):
+        max_creases = 18
+    elif spec.region_id == "01_forehead":
+        max_creases = 10
+    else:
+        max_creases = 8
     step_mm = 1.0
     step_m = step_mm * 0.001
 
@@ -1384,7 +1391,13 @@ def _synthesize_chin_dimples(
         rt = d_warped / rad_mm
         rs = d_warped / (2.1 * rad_mm)
         prof = amp * (-np.exp(-(rt ** 2)) + spec.shoulder_ratio * (rs ** 2) * np.exp(-(rs ** 2)))
-        disp_accum = np.where(prof < 0, -np.sqrt(np.minimum(disp_accum, 0.0) ** 2 + prof ** 2), np.maximum(disp_accum, prof))
+        neg = np.minimum(prof, 0.0)
+        pos = np.maximum(prof, 0.0)
+        disp_neg = np.minimum(disp_accum, 0.0)
+        disp_pos = np.maximum(disp_accum, 0.0)
+        merged_neg = -np.sqrt(disp_neg ** 2 + neg ** 2)
+        merged_pos = np.maximum(disp_pos, pos)
+        disp_accum = merged_neg + merged_pos * (1.0 - np.clip(-merged_neg, 0.0, 1.0))
         hf_accum -= amp * 0.45 * np.exp(-((d_warped / (0.45 * rad_mm)) ** 2))
         cav_accum = np.maximum(cav_accum, amp * np.exp(-((d_warped / (1.1 * rad_mm)) ** 2)))
 
@@ -1447,7 +1460,12 @@ def synthesize_region_fields(
 
     dot_sign = np.where(np.einsum("ij,ij->i", crest_svd, t_prior) >= 0.0, 1.0, -1.0)[:, None]
     c_scale = max(calibration_entry.get("c_p90", 0.04), 1e-4)
-    svd_conf = np.clip(c_tri / (0.25 * c_scale), 0.0, 1.0)[:, None]
+    svd_cap = {
+        "01_forehead": 0.25,
+        "02_glabella": 0.28,
+        "05_lower_eyelid": 0.22,
+    }.get(spec.region_id, 1.0)
+    svd_conf = np.clip(c_tri / (0.25 * c_scale), 0.0, svd_cap)[:, None]
     crest_blended = _normalize(svd_conf * (crest_svd * dot_sign) + (1.0 - svd_conf) * t_prior)
     t_crest_tri = regularize_crest_field(t, v0, crest_blended, c_tri * tri_mask + 0.05 * tri_mask, n_iters=25)
 
@@ -1458,7 +1476,8 @@ def synthesize_region_fields(
     edges_b = np.concatenate((t[:, 1], t[:, 2], t[:, 0], t[:, 0], t[:, 1], t[:, 2]))
     deg = np.maximum(1.0, np.bincount(edges_a, minlength=len(v0)).astype(np.float64))[:, None]
     smooth_d = norm_disp.copy()
-    for _ in range(8):
+    n_smooth = 16 if spec.region_id in ("01_forehead", "02_glabella", "09_chin_dimpling") else 8
+    for _ in range(n_smooth):
         acc = np.zeros_like(smooth_d)
         np.add.at(acc, edges_a, smooth_d[edges_b])
         smooth_d = 0.45 * smooth_d + 0.55 * (acc / deg)

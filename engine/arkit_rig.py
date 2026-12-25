@@ -100,28 +100,6 @@ _UPPER_CONTROLS = frozenset({
     "eyeSquintRight",
 })
 
-_LOWER_MOUTH_CONTROLS = frozenset({
-    "jawOpen",
-    "mouthClose",
-    "mouthUpperUpLeft",
-    "mouthUpperUpRight",
-    "mouthSmileLeft",
-    "mouthSmileRight",
-    "mouthFrownLeft",
-    "mouthFrownRight",
-    "mouthPucker",
-    "mouthFunnel",
-    "mouthPressLeft",
-    "mouthPressRight",
-    "mouthShrugLower",
-    "mouthLowerDownLeft",
-    "mouthLowerDownRight",
-    "mouthDimpleLeft",
-    "mouthDimpleRight",
-    "mouthStretchLeft",
-    "mouthStretchRight",
-})
-
 
 def _smoothstep_c2(edge0: float, edge1: float, x: np.ndarray | float) -> np.ndarray:
     """Quintic C2 smoothstep from 0 at edge0 to 1 at edge1 (supports reversed edges)."""
@@ -209,7 +187,7 @@ def _build_control_spec(
         lat = 1.0 - _smoothstep_c2(0.014, 0.042, np.abs(x))
         w = lift * lat
         T[active, 1] = 0.0052 * w[active]
-        T[active, 2] = -0.0008 * w[active]
+        T[active, 2] = 0.0
         # Anchor upper forehead to create horizontal frontalis compression.
         anchor = (g["forehead_region"] & (y >= 0.348)) & skin
         fit_w[active] = 1.0
@@ -509,25 +487,22 @@ def _build_control_spec(
         env = _dist_envelope(pos, seed, 0.026) * (1.0 - _smoothstep_c2(0.258, 0.278, y))
 
     elif name in ("mouthPressLeft", "mouthPressRight"):
-        active = ((g["upper_lip_region"] | g["lower_lip_region"] | (g["chin_region"] & (y > 0.194))) & (sx > 0.001)) & skin
+        active = ((g["upper_lip_region"] | g["lower_lip_region"]) & (y >= 0.212) & (sx > 0.001)) & skin
         lat = _smoothstep_c2(0.001, 0.008, sx) * (1.0 - _smoothstep_c2(0.025, 0.036, sx))
         up_m = active & (y >= 0.231)
-        lo_m = active & (y < 0.231) & (y >= 0.212)
-        ch_m = active & (y < 0.212)
+        lo_m = active & (y < 0.231)
         T[up_m, 1] = -0.0040 * lat[up_m]
         T[up_m, 2] = -0.0024 * lat[up_m]
         T[lo_m, 1] = 0.0044 * lat[lo_m]
         T[lo_m, 2] = -0.0022 * lat[lo_m]
-        T[ch_m, 1] = 0.0032 * lat[ch_m]
-        T[ch_m, 2] = 0.0016 * lat[ch_m]
         fit_w[active] = 2.2
         fit_w[non_skin_mouth] = 0.8
         supp_w[skin & (~active)] = 0.7
-        seed = (g["upper_lip_region"] | g["lower_lip_region"] | g["chin_region"]) & (sx > 0.0)
+        seed = (g["upper_lip_region"] | g["lower_lip_region"]) & (sx > 0.0)
         env = (
             _dist_envelope(pos, seed, 0.020)
             * _smoothstep_c2(0.0, 0.005, sx)
-            * _smoothstep_c2(0.184, 0.198, y)
+            * _smoothstep_c2(0.204, 0.214, y)
             * (1.0 - _smoothstep_c2(0.252, 0.268, y))
         )
 
@@ -898,12 +873,24 @@ def solve_arkit_basis(
     (preserving ``Mouth`` deltas) and corneal non-penetration projection.
     """
     head_npz = Path(head_npz)
+    head_name = head_npz.name
     if cache_path is not None:
         cache_path = Path(cache_path)
         if cache_path.exists():
             with np.load(cache_path, allow_pickle=False) as cached:
+                meta_ok = (
+                    "reg_scale" in cached
+                    and "gamma" in cached
+                    and "eps" in cached
+                    and "head_name" in cached
+                    and np.isclose(float(cached["reg_scale"].item()), float(reg_scale), rtol=0.0, atol=1e-12)
+                    and np.isclose(float(cached["gamma"].item()), float(gamma), rtol=0.0, atol=1e-12)
+                    and np.isclose(float(cached["eps"].item()), float(eps), rtol=0.0, atol=1e-12)
+                    and str(cached["head_name"].item()) == head_name
+                )
                 if (
-                    "controls" in cached
+                    meta_ok
+                    and "controls" in cached
                     and cached["controls"].tolist() == list(ARKIT_CONTROLS)
                     and "deltas" in cached
                     and cached["deltas"].shape[0] == len(ARKIT_CONTROLS)
@@ -923,6 +910,10 @@ def solve_arkit_basis(
             controls=np.asarray(ARKIT_CONTROLS),
             deltas=stacked,
             weights=weights_mat,
+            reg_scale=np.asarray(float(reg_scale), dtype=np.float64),
+            gamma=np.asarray(float(gamma), dtype=np.float64),
+            eps=np.asarray(float(eps), dtype=np.float64),
+            head_name=np.asarray(head_name),
         )
 
     return deltas_out

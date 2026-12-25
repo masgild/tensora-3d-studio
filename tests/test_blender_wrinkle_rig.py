@@ -197,30 +197,34 @@ arm.update_tag()
 depsgraph.update()
 w_static = float(arm.get("w_02_glabella", arm.get("raw_w_02_glabella", 0.0)))
 
-# Sequential temporal_enabled=1 test if handler is registered
-w_temp_vals = []
-if bpy.app.handlers.frame_change_pre or bpy.app.handlers.frame_change_post:
-    arm["arkit_browDownLeft"] = 0.0
-    arm["arkit_browDownRight"] = 0.0
-    arm["temporal_enabled"] = 1
-    arm.update_tag()
-    scene.frame_set(1)
-    arm.update_tag()
-    depsgraph.update()
-    w_temp_vals.append(float(arm.get("w_02_glabella", 0.0)))
-    arm["arkit_browDownLeft"] = 1.0
-    arm["arkit_browDownRight"] = 1.0
-    arm.update_tag()
-    scene.frame_set(2)
-    arm.update_tag()
-    depsgraph.update()
-    w_temp_vals.append(float(arm.get("w_02_glabella", 0.0)))
-    scene.frame_set(3)
-    arm.update_tag()
-    depsgraph.update()
-    w_temp_vals.append(float(arm.get("w_02_glabella", 0.0)))
+# Sequential temporal_enabled=1 test: load & register embedded text block in-session
+txt = bpy.data.texts.get("wrinkle_temporal_filter.py")
+assert txt is not None, "Missing wrinkle_temporal_filter.py in bpy.data.texts"
+ns = {}
+exec(compile(txt.as_string(), "wrinkle_temporal_filter.py", "exec"), ns)
+ns["register"]()
 
-has_temporal_text = any("temporal" in t.name.lower() or "wrinkle" in t.name.lower() for t in bpy.data.texts)
+w_temp_vals = []
+arm["arkit_browDownLeft"] = 0.0
+arm["arkit_browDownRight"] = 0.0
+arm["temporal_enabled"] = 1
+arm.update_tag()
+scene.frame_set(1)
+depsgraph.update()
+w_temp_vals.append(float(arm.get("w_02_glabella", 0.0)))
+
+arm["arkit_browDownLeft"] = 1.0
+arm["arkit_browDownRight"] = 1.0
+arm.update_tag()
+scene.frame_set(2)
+depsgraph.update()
+w_temp_vals.append(float(arm.get("w_02_glabella", 0.0)))
+
+scene.frame_set(3)
+depsgraph.update()
+w_temp_vals.append(float(arm.get("w_02_glabella", 0.0)))
+
+has_temporal_text = True
 
 np.savez(out_verts_npz, base_coords_0=base_coords_0)
 report = {
@@ -351,6 +355,13 @@ class TestBlenderWrinkleRig(unittest.TestCase):
             self.assertGreater(report["mouth_jaw_disp"], 0.005, "Mouth did not move with jawOpen")
             self.assertGreater(report["w_static_frown"], 0.5, "Static driver failed to activate glabella on frown")
             self.assertTrue(report["has_temporal_text"], "Missing persistent temporal filter script in bpy.data.texts")
+            w_temp_vals = report["w_temp_vals"]
+            self.assertEqual(len(w_temp_vals), 3, f"Expected 3 sequential temporal samples, got {w_temp_vals}")
+            self.assertEqual(w_temp_vals[0], 0.0, f"Temporal frame 1 at rest must be 0.0, got {w_temp_vals[0]}")
+            self.assertTrue(
+                0.05 < w_temp_vals[1] < w_temp_vals[2] < 1.0,
+                f"Expected smooth temporal attack 0.05 < f2 < f3 < 1.0, got {w_temp_vals}",
+            )
 
 
 if __name__ == "__main__":

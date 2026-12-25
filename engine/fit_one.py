@@ -91,7 +91,7 @@ def fit(image_path, dest, log):
             # *builder.processors[1:] seeds default GNM and camera parameters.
             *builder.processors[1:],
             landmark_weights.OutOfFrameWeightsProcessor(),
-            intrinsics.IntrinsicsFromImageSizeProcessor(),
+            intrinsics.IntrinsicsFromImageSizeProcessor(focal_scale=3.5),
             gmr_processor.GMRProcessor(model=gmr_model, gnm_np=gnm_np),
             pnp_initializer.GNMPnPInitializer(gnm_np=gnm_np),
             fitter,

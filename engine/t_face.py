@@ -275,7 +275,7 @@ def solve(body,template,groups,tri,xy,observed,photos,side_points,side_sigma=Non
     regions=region_sets(groups)
     keep=np.logical_or.reduce(list(regions.values()))[ids] & groups['skin_exterior'][ids]
     x,y,z=template[ids].T
-    keep &= (z>46.) & (y>176.)
+    keep &= (z>20.) & (y>158.)
     m,t=front_camera(body,template,groups,ids,xy,observed)
     scale=np.linalg.norm(m[:,0])
     front=(observed-body[ids]@m-t)@np.linalg.pinv(m)
@@ -283,9 +283,9 @@ def solve(body,template,groups,tri,xy,observed,photos,side_points,side_sigma=Non
     valid=keep & (quality>.01)
     if valid.sum()<160:
         raise ValueError('정면에서 신뢰할 수 있는 얼굴 기준점이 부족합니다.')
-    strength=quality*keep*ramp(z,46.,80.)
+    strength=quality*keep*ramp(z,20.,64.)
     limb=regions['parotid'][ids] | regions['temple'][ids]
-    strength[limb]*=.38
+    strength[limb]*=.72
     front[:,2]=0.
     strength[regions['lips'][ids]]*=1.4
     strength[regions['chin'][ids]]*=3.
@@ -360,8 +360,8 @@ def solve(body,template,groups,tri,xy,observed,photos,side_points,side_sigma=Non
     auxiliary=skin & ~keep
     # Limit inferred skull and neck changes. The under-chin chain below has a
     # second constraint along the measured silhouette; the collar stays fixed.
-    bound=np.full_like(fit,[2.3,2.6,2.6])
-    bound[y<180.]=[1.8,2.4,2.2]
+    bound=np.full_like(fit,[5.5,5.5,4.5])
+    bound[y<180.]=[4.5,4.5,4.0]
     bound[ears]=[2.,3.,3.]
     bound[groups['skin'][ids]&~groups['skin_exterior'][ids]]=[3.,4.,3.]
     robust=bound*np.tanh(fit/bound)
@@ -390,11 +390,11 @@ def solve(body,template,groups,tri,xy,observed,photos,side_points,side_sigma=Non
     # Bound data terms in millimetres at the current head scale. Interior
     # structures keep their native shape and follow only the local translation.
     size=np.clip(np.ptp(body[groups['pupils'],0])/66.,.8,1.25)
-    limit=np.full_like(front,[6.,7.,5.])
-    limit[regions['orbital'][ids],2]=2.5
-    limit[regions['brow'][ids],2]=3.
-    limit[regions['temple'][ids] | regions['parotid'][ids]]= [3.,4.,2.5]
-    limit[regions['chin'][ids],1]=9.
+    limit=np.full_like(front,[11.,11.,7.])
+    limit[regions['orbital'][ids],2]=3.
+    limit[regions['brow'][ids],2]=3.5
+    limit[regions['temple'][ids] | regions['parotid'][ids]]=[10.,9.,5.5]
+    limit[regions['chin'][ids],1]=12.
     front=np.clip(front,-limit*size,limit*size)
     delta=diffuse(body,template,groups,tri,ids,front,trust)
     def rigid_offset(key):

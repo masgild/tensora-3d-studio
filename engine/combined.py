@@ -178,11 +178,13 @@ class Portrait:
         # taking over along the sides. Never mix through the opposite ear.
         front=np.maximum(front,ramp(z,.062,.108)*ramp(y,.172,.195)*(1-ramp(y,.342,.396))*
                          (1-ramp(abs(x),.049,.080))*ramp(front_margin,1.5,9))
-        # A profile shot can place the tail of an eyebrow on the temple.
-        # Let the high-resolution frontal photo keep ownership through the brow.
-        front=np.maximum(front,ramp(z,.045,.079)*ramp(y,.277,.301)*(1-ramp(y,.325,.36))*
-                         (1-ramp(abs(x),.054,.071))*ramp(front_margin,3.,12.))
-        front[groups['ears']]=0.
+        # Keep the frontal camera dominant over eye corners & outer brow tails
+        # so lateral views do not smear crisp eyeliner or brow ends.
+        front=np.maximum(front,ramp(z,.042,.082)*ramp(y,.265,.295)*(1-ramp(y,.328,.365))*
+                         (1-ramp(abs(x),.058,.076))*ramp(front_margin,2.5,11.))
+        has_sides = (2 in self.slots) or (6 in self.slots)
+        if has_sides:
+            front[groups['ears']]=0.
         front[core]=1.
         aux=np.column_stack([c[2] for c in self.cameras[1:]])
         ear=groups['ears']
@@ -199,21 +201,26 @@ class Portrait:
         tot=aux.sum(1)
         aux/=np.maximum(tot[:,None],1e-10)
         # Smooth the transition to interpolation only where no camera has
-        # a useful incidence angle. Never consult the T image for this fill.
+        # a useful incidence angle. Never snap low weights hard to 1.0 (which
+        # creates a sharp grazing-angle tonal halo and cheek streak in 1-view mode).
         reliability=ramp(np.sqrt(tot),.006,.073)
-        front=np.where((tot<1e-5)&(front>.15),1.,front)
         other=aux*((1-front)*reliability)[:,None]
         weights=np.column_stack((front,other))
         if self.percent or self.detail:
             # Under the jaw the frontal silhouette can otherwise duplicate the
-            # chin across the neck. Keep measured colour on front-facing skin.
-            facing=body.normals(self.vertices.astype(float),tri)[:,2]
-            underside=(1-ramp(y,.183,.217))*ramp(z,.032,.068)*(1-ramp(facing,.03,.58))
-            weights[:,0]*=1-underside
-            # An almost tangent jaw or neck projects into the backdrop or a
-            # very different patch of skin. Extrapolate over the hidden strip.
-            jaw=(1-ramp(y,.185,.215))*ramp(z,.035,.07)*(1-ramp(z,.104,.123))
-            weights*=1-jaw[:,None]
+            # chin across the underside of the mandible. Mask ONLY the downward-
+            # facing submental strip, never the front-facing anterior neck/chest.
+            vn = body.normals(self.vertices.astype(float), tri)
+            facing = vn[:, 2]
+            down = -vn[:, 1]
+            underside = (ramp(y, .148, .172) * (1 - ramp(y, .185, .217))
+                         * ramp(z, .032, .068) * (1 - ramp(facing, .03, .55))
+                         * ramp(down, .18, .55))
+            weights[:, 0] *= 1 - underside
+            jaw = (ramp(y, .155, .178) * (1 - ramp(y, .188, .215))
+                   * ramp(z, .035, .07) * (1 - ramp(z, .104, .123))
+                   * ramp(down, .25, .62))
+            weights *= 1 - jaw[:, None]
         visible=weights.sum(1)
         good=active&(visible>.60)
         colors=np.zeros((len(x),3),np.float64)
@@ -242,9 +249,31 @@ class Portrait:
         low=np.flatnonzero(active&~good)
         if len(low):
             if not good.any():raise ValueError('유효한 얼굴 표면 색상이 없습니다.')
-            prior=np.median(colors[good],axis=0)
-            L=diags(np.asarray(graph.sum(1)).ravel()+1.e-6)-graph
-            colors[low]=spsolve(L[low][:,low],graph[low][:,good]@colors[good]+1.e-6*prior)
+            if len(self.slots) == 1:
+                # In 1-view mode, anchor harmonic fill to the true well-lit cool/neutral
+                # frontal skin tone so ears, temples, scalp, and side neck match seamlessly!
+                vn_f = body.normals(self.vertices.astype(float), tri)
+                lit = (good & (vn_f[:, 2] > .70) & (y > .22) & (y < .35)
+                       & ~groups['left_orbital_region'] & ~groups['right_orbital_region']
+                       & ~groups['upper_lip'] & ~groups['lower_lip'] & ~groups['ears'])
+                prior = np.median(colors[lit if lit.sum() >= 30 else good], axis=0)
+                # Gently neutralize dark grazing-angle terminator drop & bright specular hot-spots
+                # on the boundary ring of `good` before harmonic extension!
+                bndry = good & ((graph @ (~good & active).astype(float)) > 0)
+                if bndry.any():
+                    prior_lum = float(prior @ np.array([.114, .587, .299]))
+                    b_lum = colors[bndry] @ np.array([.114, .587, .299])
+                    dark_fix = ramp(b_lum, prior_lum * .95, prior_lum * .76)
+                    bright_fix = ramp(b_lum, prior_lum * 1.05, prior_lum * 1.18)
+                    fix = np.maximum(dark_fix, bright_fix)
+                    colors[bndry] = colors[bndry] * (1. - .75 * fix[:, None]) + prior * (.75 * fix[:, None])
+                tether = 6.0e-3
+                L = diags(np.asarray(graph.sum(1)).ravel() + tether) - graph
+                colors[low] = spsolve(L[low][:, low], graph[low][:, good] @ colors[good] + tether * prior)
+            else:
+                prior=np.median(colors[good],axis=0)
+                L=diags(np.asarray(graph.sum(1)).ravel()+1.e-6)-graph
+                colors[low]=spsolve(L[low][:,low],graph[low][:,good]@colors[good]+1.e-6*prior)
         # A separate head has no body camera below the chin. Continue
         # measured portrait colour down its neck on the skin graph instead.
         neck=np.zeros_like(y) if self.standalone else 1-ramp(y,.136,.175)
