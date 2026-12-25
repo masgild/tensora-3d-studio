@@ -92,6 +92,186 @@ HERO_EXPRESSIONS: dict[str, dict[str, object]] = {
     },
 }
 
+CORE_VALIDATION_EXPRESSIONS: tuple[str, ...] = (
+    "neutral",
+    "subtle_smile",
+    "genuine_smile",
+    "broad_smile",
+    "laughter",
+    "sneer",
+    "asymmetric_smirk",
+)
+
+EXPRESSION_GALLERY: dict[str, dict[str, object]] = {
+    "neutral": {
+        "label": "Neutral",
+        "core": True,
+        "controls": {},
+    },
+    "subtle_smile": {
+        "label": "Subtle Smile",
+        "core": True,
+        "controls": {
+            "mouthSmileLeft": 0.44,
+            "mouthSmileRight": 0.44,
+            "cheekSquintLeft": 0.26,
+            "cheekSquintRight": 0.26,
+            "eyeSquintLeft": 0.18,
+            "eyeSquintRight": 0.18,
+            "mouthDimpleLeft": 0.16,
+            "mouthDimpleRight": 0.16,
+            "mouthClose": 0.18,
+        },
+    },
+    "genuine_smile": {
+        "label": "Genuine Smile (Duchenne)",
+        "core": True,
+        "controls": {
+            "mouthSmileLeft": 0.92,
+            "mouthSmileRight": 0.92,
+            "cheekSquintLeft": 0.80,
+            "cheekSquintRight": 0.80,
+            "eyeSquintLeft": 0.72,
+            "eyeSquintRight": 0.72,
+            "mouthDimpleLeft": 0.30,
+            "mouthDimpleRight": 0.30,
+            "mouthClose": 0.56,
+            "mouthPressLeft": 0.24,
+            "mouthPressRight": 0.24,
+        },
+    },
+    "broad_smile": {
+        "label": "Broad Smile",
+        "core": True,
+        "controls": {
+            "mouthSmileLeft": 1.0,
+            "mouthSmileRight": 1.0,
+            "cheekSquintLeft": 0.90,
+            "cheekSquintRight": 0.90,
+            "eyeSquintLeft": 0.86,
+            "eyeSquintRight": 0.86,
+            "jawOpen": 0.28,
+            "mouthUpperUpLeft": 0.24,
+            "mouthUpperUpRight": 0.24,
+            "mouthLowerDownLeft": 0.26,
+            "mouthLowerDownRight": 0.26,
+            "mouthDimpleLeft": 0.26,
+            "mouthDimpleRight": 0.26,
+            "noseSneerLeft": 0.10,
+            "noseSneerRight": 0.10,
+        },
+    },
+    "laughter": {
+        "label": "Laughter",
+        "core": True,
+        "controls": {
+            "mouthSmileLeft": 1.0,
+            "mouthSmileRight": 1.0,
+            "cheekSquintLeft": 0.96,
+            "cheekSquintRight": 0.96,
+            "eyeSquintLeft": 0.98,
+            "eyeSquintRight": 0.98,
+            "jawOpen": 0.54,
+            "mouthUpperUpLeft": 0.26,
+            "mouthUpperUpRight": 0.26,
+            "mouthLowerDownLeft": 0.36,
+            "mouthLowerDownRight": 0.36,
+            "noseSneerLeft": 0.24,
+            "noseSneerRight": 0.24,
+            "mouthDimpleLeft": 0.28,
+            "mouthDimpleRight": 0.28,
+        },
+    },
+    "sneer": {
+        "label": "Sneer",
+        "core": True,
+        "controls": {
+            "noseSneerLeft": 1.0,
+            "noseSneerRight": 1.0,
+            "mouthUpperUpLeft": 1.0,
+            "mouthUpperUpRight": 1.0,
+            "cheekSquintLeft": 0.52,
+            "cheekSquintRight": 0.52,
+            "eyeSquintLeft": 0.56,
+            "eyeSquintRight": 0.56,
+            "browDownLeft": 0.94,
+            "browDownRight": 0.94,
+            "jawOpen": 0.05,
+            "mouthFrownLeft": 0.30,
+            "mouthFrownRight": 0.30,
+            "mouthLowerDownLeft": 0.03,
+            "mouthLowerDownRight": 0.03,
+        },
+    },
+    "asymmetric_smirk": {
+        "label": "Asymmetric Smirk",
+        "core": True,
+        "controls": {
+            "mouthSmileLeft": 0.74,
+            "cheekSquintLeft": 0.72,
+            "eyeSquintLeft": 0.68,
+            "mouthDimpleLeft": 0.38,
+            "browOuterUpLeft": 0.36,
+            "mouthClose": 0.58,
+            "mouthPressLeft": 0.30,
+            "mouthPressRight": 0.24,
+            "mouthSmileRight": 0.04,
+            "cheekSquintRight": 0.04,
+            "eyeSquintRight": 0.06,
+            "browDownRight": 0.16,
+        },
+    },
+    "asymmetric_snarl": {
+        "label": "Asymmetric Snarl",
+        "core": False,
+        "controls": {
+            "noseSneerLeft": 1.0,
+            "mouthUpperUpLeft": 1.0,
+            "cheekSquintLeft": 0.58,
+            "eyeSquintLeft": 0.56,
+            "browDownLeft": 0.94,
+            "browDownRight": 0.32,
+            "jawOpen": 0.07,
+            "mouthFrownLeft": 0.32,
+            "mouthFrownRight": 0.10,
+        },
+    },
+    "frown_chin": {
+        "label": "Frown & Chin Compression",
+        "core": False,
+        "controls": {
+            "mouthFrownLeft": 0.98,
+            "mouthFrownRight": 0.98,
+            "mouthShrugLower": 0.96,
+            "mouthPressLeft": 0.20,
+            "mouthPressRight": 0.20,
+            "browInnerUp": 0.94,
+            "browDownLeft": 0.40,
+            "browDownRight": 0.40,
+        },
+    },
+    "delighted_surprise": {
+        "label": "Delighted Surprise",
+        "core": False,
+        "controls": {
+            "browInnerUp": 0.94,
+            "browOuterUpLeft": 0.94,
+            "browOuterUpRight": 0.94,
+            "jawOpen": 0.36,
+            "mouthSmileLeft": 0.78,
+            "mouthSmileRight": 0.78,
+            "cheekSquintLeft": 0.50,
+            "cheekSquintRight": 0.50,
+            "mouthDimpleLeft": 0.22,
+            "mouthDimpleRight": 0.22,
+            "mouthUpperUpLeft": 0.22,
+            "mouthUpperUpRight": 0.22,
+        },
+    },
+}
+
+EXPRESSION_VIEWS: tuple[str, ...] = ("frontal", "three_quarter", "profile")
+
 
 # ---------------------------------------------------------------------------
 # Host-side Animation Trajectory & Temporal Filter Computation
@@ -340,8 +520,9 @@ def _configure_cycles_optix(scene) -> str:
             continue
     scene.cycles.device = "GPU" if chosen_backend in ("OPTIX", "CUDA") else "CPU"
     scene.cycles.use_denoising = True
-    if chosen_backend == "OPTIX":
-        scene.cycles.denoiser = "OPTIX"
+    scene.cycles.denoiser = "OPENIMAGEDENOISE"
+    scene.cycles.sample_clamp_direct = 12.0
+    scene.cycles.sample_clamp_indirect = 8.0
     return chosen_backend
 
 
@@ -783,6 +964,140 @@ def _render_animation_worker(
     }
 
 
+def _render_expressions_worker(
+    blend_path: Path,
+    out_dir: Path,
+    samples: int,
+    res: int,
+    include_grazing: bool = False,
+) -> dict:
+    """Render all anatomical validation expressions across frontal, three-quarter, and profile views."""
+    import bpy
+
+    bpy.ops.wm.open_mainfile(filepath=str(blend_path))
+    scene = bpy.context.scene
+    head = bpy.data.objects["GNM Head"]
+    arm = bpy.data.objects["GNM v4"]
+
+    backend = _configure_cycles_optix(scene)
+    cams = _ensure_macro_cameras(scene)
+    scene.cycles.samples = int(samples)
+    scene.render.resolution_x = int(res)
+    scene.render.resolution_y = int(res)
+    scene.render.resolution_percentage = 100
+    scene.render.image_settings.file_format = "PNG"
+    scene.render.use_file_extension = True
+
+    arm["temporal_enabled"] = 0
+    _set_wrinkle_ablation_mode(head, "combined")
+
+    expr_root = out_dir / "renders" / "expressions"
+    expr_root.mkdir(parents=True, exist_ok=True)
+    lights = ("studio", "grazing") if include_grazing else ("studio",)
+
+    manifest: dict[str, object] = {
+        "blend": str(blend_path),
+        "backend": backend,
+        "resolution": [int(res), int(res)],
+        "samples": int(samples),
+        "views": list(EXPRESSION_VIEWS),
+        "lightings": list(lights),
+        "core_expressions": list(CORE_VALIDATION_EXPRESSIONS),
+        "expressions": {},
+    }
+
+    for expr_name, cfg in EXPRESSION_GALLERY.items():
+        controls = dict(cfg["controls"])
+        _set_arkit_pose(arm, controls, 1.0)
+        expr_dir = expr_root / expr_name
+        expr_dir.mkdir(parents=True, exist_ok=True)
+
+        psd_eval = {
+            k: round(float(arm[k]), 5)
+            for k in sorted(arm.keys())
+            if k.startswith("psd_")
+        }
+        wrinkle_eval = {
+            k: round(float(arm[k]), 5)
+            for k in sorted(arm.keys())
+            if k.startswith("w_")
+        }
+
+        renders: dict[str, str] = {}
+        for light in lights:
+            _set_lighting_mode(light)
+            for view in EXPRESSION_VIEWS:
+                scene.camera = cams[view]
+                suffix = f"{view}.png" if light == "studio" else f"{view}_{light}.png"
+                out_png = expr_dir / suffix
+                scene.render.filepath = str(out_png)
+                bpy.ops.render.render(write_still=True)
+                key = view if light == "studio" else f"{view}_{light}"
+                renders[key] = out_png.relative_to(out_dir).as_posix()
+
+        manifest["expressions"][expr_name] = {
+            "label": str(cfg["label"]),
+            "core": bool(cfg["core"]),
+            "controls": controls,
+            "psd_weights": psd_eval,
+            "wrinkle_weights": wrinkle_eval,
+            "renders": renders,
+        }
+
+    manifest_path = expr_root / "expressions_manifest.json"
+    manifest_path.write_text(json.dumps(manifest, indent=2), encoding="utf-8")
+    return manifest
+
+
+def build_expression_contact_sheets(out_dir: Path, expr_manifest: dict) -> list[str]:
+    """Assemble labeled multi-view contact sheets (Frontal | Three-Quarter | Profile)."""
+    from PIL import Image, ImageDraw
+
+    expr_root = out_dir / "renders" / "expressions"
+    sheets_written: list[str] = []
+
+    def _make_sheet(expr_names: list[str], filename: str, tile_sz: int = 512) -> None:
+        if not expr_names:
+            return
+        header_h = 44
+        label_w = 240
+        cols = len(EXPRESSION_VIEWS)
+        rows = len(expr_names)
+        canvas = Image.new("RGB", (label_w + cols * tile_sz, header_h + rows * tile_sz), (24, 24, 28))
+        draw = ImageDraw.Draw(canvas)
+
+        for ci, vname in enumerate(EXPRESSION_VIEWS):
+            draw.text((label_w + ci * tile_sz + 16, 12), vname.replace("_", " ").upper(), fill=(235, 235, 240))
+
+        for ri, ename in enumerate(expr_names):
+            entry = expr_manifest["expressions"][ename]
+            y0 = header_h + ri * tile_sz
+            draw.text((16, y0 + 20), entry["label"], fill=(240, 240, 245))
+            # Show top active PSD weights underneath label for immediate mechanical inspection
+            top_psds = sorted(
+                ((k.replace("psd_PSD_", ""), v) for k, v in entry.get("psd_weights", {}).items() if v > 0.05),
+                key=lambda kv: -kv[1],
+            )[:4]
+            for pi, (pname, pval) in enumerate(top_psds):
+                draw.text((16, y0 + 48 + pi * 18), f"{pname}: {pval:.2f}", fill=(175, 210, 245))
+            for ci, vname in enumerate(EXPRESSION_VIEWS):
+                img_path = out_dir / entry["renders"][vname]
+                if img_path.is_file():
+                    with Image.open(img_path) as im:
+                        tile = im.convert("RGB").resize((tile_sz, tile_sz), Image.Resampling.LANCZOS)
+                        canvas.paste(tile, (label_w + ci * tile_sz, y0))
+
+        sheet_path = expr_root / filename
+        canvas.save(sheet_path)
+        sheets_written.append(sheet_path.relative_to(out_dir).as_posix())
+
+    core_names = [n for n in CORE_VALIDATION_EXPRESSIONS if n in expr_manifest["expressions"]]
+    ext_names = [n for n in expr_manifest["expressions"] if n not in core_names]
+    _make_sheet(core_names, "contact_sheet_core_3views.png", tile_sz=512)
+    _make_sheet(ext_names, "contact_sheet_extended_3views.png", tile_sz=512)
+    return sheets_written
+
+
 def _blender_worker_main(argv: list[str]) -> None:
     parser = argparse.ArgumentParser(description="Blender worker for wrinkle validation renders.")
     parser.add_argument("--blend", required=True, type=Path)
@@ -791,7 +1106,12 @@ def _blender_worker_main(argv: list[str]) -> None:
     parser.add_argument("--res", type=int, default=1024)
     parser.add_argument("--anim-samples", type=int, default=32)
     parser.add_argument("--anim-res", type=int, default=768)
-    parser.add_argument("--mode", choices=("all", "matrix", "sweep", "ablations", "animation"), default="all")
+    parser.add_argument(
+        "--mode",
+        choices=("all", "matrix", "sweep", "ablations", "expressions", "animation"),
+        default="all",
+    )
+    parser.add_argument("--include-grazing", action="store_true")
     parser.add_argument("--anim-payload", type=Path, default=None)
     parser.add_argument("--report-json", type=Path, default=None)
     args = parser.parse_args(argv)
@@ -802,6 +1122,7 @@ def _blender_worker_main(argv: list[str]) -> None:
     summary: dict[str, object] = {"blend": str(blend_path), "out_dir": str(out_dir), "mode": args.mode}
     do_sweep = args.mode in ("all", "matrix", "sweep")
     do_ablations = args.mode in ("all", "matrix", "ablations")
+    do_expressions = args.mode in ("all", "expressions")
     do_anim = args.mode in ("all", "animation")
 
     if do_sweep or do_ablations:
@@ -812,6 +1133,15 @@ def _blender_worker_main(argv: list[str]) -> None:
             res=args.res,
             do_sweep=do_sweep,
             do_ablations=do_ablations,
+        )
+
+    if do_expressions:
+        summary["expressions"] = _render_expressions_worker(
+            blend_path=blend_path,
+            out_dir=out_dir,
+            samples=args.samples,
+            res=args.res,
+            include_grazing=bool(args.include_grazing),
         )
 
     if do_anim:
@@ -843,9 +1173,10 @@ def run_validation(
     anim_samples: int = 32,
     anim_res: int = 768,
     mode: str = "all",
+    include_grazing: bool = False,
     blender_bin: Path | str | None = None,
 ) -> dict:
-    """Invoke headless Blender >= 4.3.2 to render the comparison matrix and/or animation."""
+    """Invoke headless Blender >= 4.3.2 to render the comparison matrix, expressions, and/or animation."""
     from engine.rig import find_blender_bin
 
     blend_path = Path(blend)
@@ -890,6 +1221,8 @@ def run_validation(
             "--report-json",
             str(report_json),
         ]
+        if include_grazing:
+            cmd.append("--include-grazing")
         if mode in ("all", "animation"):
             anim_payload = prepare_animation_payload(out_path, fps=24.0, num_frames=240)
             payload_json = tmp / "anim_payload.json"
@@ -902,12 +1235,15 @@ def run_validation(
                 f"Validation rendering failed (rc={proc.returncode}):\n"
                 f"STDOUT:\n{proc.stdout}\nSTDERR:\n{proc.stderr}"
             )
-        return json.loads(report_json.read_text(encoding="utf-8"))
+        report = json.loads(report_json.read_text(encoding="utf-8"))
+        if "expressions" in report:
+            report["contact_sheets"] = build_expression_contact_sheets(out_path, report["expressions"])
+        return report
 
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
-        description="Render wrinkle comparison matrix and animated expression demo in Blender 4.3.2."
+        description="Render wrinkle comparison matrix, expression gallery, and animated demo in Blender 4.3.2."
     )
     parser.add_argument("--blend", type=Path, default=DEFAULT_BLEND)
     parser.add_argument("--out-dir", type=Path, default=DEFAULT_OUT_DIR)
@@ -917,9 +1253,10 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--anim-res", type=int, default=768)
     parser.add_argument(
         "--mode",
-        choices=("all", "matrix", "sweep", "ablations", "animation"),
+        choices=("all", "matrix", "sweep", "ablations", "expressions", "animation"),
         default="all",
     )
+    parser.add_argument("--include-grazing", action="store_true")
     parser.add_argument("--blender-bin", type=Path, default=None)
     args = parser.parse_args(argv)
 
@@ -931,6 +1268,7 @@ def main(argv: list[str] | None = None) -> int:
         anim_samples=args.anim_samples,
         anim_res=args.anim_res,
         mode=args.mode,
+        include_grazing=args.include_grazing,
         blender_bin=args.blender_bin,
     )
     print(json.dumps({
@@ -938,6 +1276,8 @@ def main(argv: list[str] | None = None) -> int:
         "out_dir": report["out_dir"],
         "mode": report["mode"],
         "has_matrix": "matrix" in report,
+        "has_expressions": "expressions" in report,
+        "contact_sheets": report.get("contact_sheets", []),
         "has_animation": "animation" in report,
     }, indent=2))
     return 0

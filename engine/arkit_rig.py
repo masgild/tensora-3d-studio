@@ -987,14 +987,100 @@ def extract_glb_atlas_info(rig_glb: Path) -> dict:
     return {"images": images_info, "meshNames": [m.get("name") for m in doc.get("meshes", [])]}
 
 
+def extract_character_native_positions(
+    rig_glb: Path,
+    head_npz: Path = HEAD,
+) -> np.ndarray:
+    """Reconstruct full native (17821, 3) fitted character vertex positions from a rigged GLB."""
+    doc, bin_data = _read_glb(rig_glb)
+    meta = doc.get("extras", {}).get("gnm")
+    if not meta or "maps" not in meta:
+        raise ValueError(f"Missing extras.gnm.maps in rigged GLB: {rig_glb}")
+
+    with np.load(head_npz, allow_pickle=False) as ref:
+        full = ref["template_vertex_positions"].astype(np.float64).copy()
+
+    views = doc["bufferViews"]
+    accessors = doc["accessors"]
+    for mesh in doc.get("meshes", []):
+        for prim in mesh.get("primitives", []):
+            pos_acc_idx = prim["attributes"]["POSITION"]
+            bv_idx = meta["maps"].get(str(pos_acc_idx), meta["maps"].get(pos_acc_idx))
+            if bv_idx is None:
+                continue
+            bv_map = views[int(bv_idx)]
+            remap = np.frombuffer(
+                bin_data, dtype="<u2", count=bv_map["byteLength"] // 2, offset=bv_map.get("byteOffset", 0)
+            )
+            acc = accessors[pos_acc_idx]
+            bv_pos = views[acc["bufferView"]]
+            off = bv_pos.get("byteOffset", 0) + acc.get("byteOffset", 0)
+            pos = np.frombuffer(bin_data, dtype="<f4", count=acc["count"] * 3, offset=off).reshape(-1, 3)
+            full[remap] = pos.astype(np.float64)
+    return full
+
+
+def solve_anatomical_arkit_and_psd(
+    head_npz: Path = HEAD,
+    *,
+    rig_glb: Path | None = None,
+    character_pos: np.ndarray | None = None,
+    cache_path: Path | None = None,
+    reg_scale: float = 0.032,
+    gamma: float = 0.10,
+    eps: float = 2.5e-3,
+) -> tuple[dict[str, np.ndarray], dict[str, np.ndarray], dict]:
+    """Solve character-adapted ARKit controls + residual Pose-Space Correctives (PSD).
+
+    Applies geodesic muscle deformation fields, curved nasolabial fold mechanics,
+    volume-preserving cheek fat-pad displacement, cheek-eyelid coupling, and
+    LLSAN/LLS nasal-upper-lip coupling directly on the generated character mesh.
+    """
+    if __package__:
+        from . import facial_anatomy
+    else:
+        import facial_anatomy
+
+    base_deltas = solve_arkit_basis(
+        head_npz, cache_path=cache_path, reg_scale=reg_scale, gamma=gamma, eps=eps
+    )
+    with np.load(head_npz, allow_pickle=False) as ref:
+        tpos = ref["template_vertex_positions"].astype(np.float64)
+        tris = ref["triangles"]
+        eb = ref["expression_basis"]
+        gnames = ref["vertex_group_names"].tolist()
+        groups = {name: ref["vertex_groups"][i] > 0.5 for i, name in enumerate(gnames)}
+        joints = ref["template_joint_positions"].astype(np.float64)
+
+    if character_pos is not None:
+        char_pos = np.asarray(character_pos, dtype=np.float64)
+    elif rig_glb is not None:
+        char_pos = extract_character_native_positions(Path(rig_glb), head_npz=head_npz)
+    else:
+        char_pos = tpos
+
+    # Recompute character eye joint centers from fitted eye geometry when available
+    char_joints = joints.copy()
+    for j_idx, side_key in ((2, "left_eye"), (3, "right_eye")):
+        eye_mask = groups.get(side_key)
+        if eye_mask is not None and np.any(eye_mask):
+            char_joints[j_idx] = char_pos[eye_mask].mean(axis=0)
+
+    anat = facial_anatomy.build_anatomical_rig_enhancements(
+        char_pos, tris, groups, base_deltas, joints=char_joints, expression_basis=eb, head_npz=head_npz
+    )
+    return anat["enhanced_arkit"], anat["psd_deltas"], anat
+
+
 def save_arkit_bundle(
     bundle_path: Path,
     deltas_native: dict[str, np.ndarray],
     *,
     rig_glb: Path | None = None,
+    psd_deltas: dict[str, np.ndarray] | None = None,
     metadata: dict | None = None,
 ) -> Path:
-    """Save ARKit native deltas and optional GLB remap/atlas metadata to an .npz bundle."""
+    """Save ARKit native deltas, optional PSD correctives, and GLB remap/atlas metadata."""
     bundle_path = Path(bundle_path)
     bundle_path.parent.mkdir(parents=True, exist_ok=True)
     controls = [name for name in ARKIT_CONTROLS if name in deltas_native]
@@ -1007,6 +1093,13 @@ def save_arkit_bundle(
         "deltas": np.stack([np.asarray(deltas_native[c], dtype=np.float32) for c in controls], axis=0),
     }
     meta_out = dict(metadata or {})
+    if psd_deltas:
+        psd_names = list(psd_deltas.keys())
+        payload["psd_controls"] = np.asarray(psd_names)
+        payload["psd_deltas"] = np.stack(
+            [np.asarray(psd_deltas[k], dtype=np.float32) for k in psd_names], axis=0
+        )
+        meta_out["psd_controls"] = psd_names
     if rig_glb is not None:
         rig_glb = Path(rig_glb)
         remaps = extract_glb_remaps(rig_glb)
@@ -1023,7 +1116,7 @@ def save_arkit_bundle(
 
 
 def load_arkit_bundle(bundle_path: Path) -> tuple[dict[str, np.ndarray], dict]:
-    """Load ARKit native deltas and metadata/remaps from an .npz bundle."""
+    """Load ARKit native deltas, optional PSD correctives, and metadata/remaps from an .npz bundle."""
     with np.load(Path(bundle_path), allow_pickle=False) as data:
         controls = data["controls"].tolist()
         deltas_arr = data["deltas"].astype(np.float32)
@@ -1033,5 +1126,10 @@ def load_arkit_bundle(bundle_path: Path) -> tuple[dict[str, np.ndarray], dict]:
         for key in data.files:
             if key.startswith("remap__"):
                 remaps[key[len("remap__"):]] = data[key].copy()
-        info = {"metadata": meta, "remaps": remaps}
+        psd_deltas: dict[str, np.ndarray] = {}
+        if "psd_controls" in data and "psd_deltas" in data:
+            p_names = data["psd_controls"].tolist()
+            p_arr = data["psd_deltas"].astype(np.float32)
+            psd_deltas = {name: p_arr[i].copy() for i, name in enumerate(p_names)}
+        info = {"metadata": meta, "remaps": remaps, "psd_deltas": psd_deltas}
     return deltas, info

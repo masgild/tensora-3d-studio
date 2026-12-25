@@ -222,6 +222,9 @@ def _wrinkle_entries(wrinkle_dir: Path) -> list[tuple[str, Path]]:
         path = wrinkle_dir / rel
         require(path.is_file())
         entries.append((rel, path))
+    psd_path = wrinkle_dir / "shape_keys/pose_correctives.npz"
+    if psd_path.is_file():
+        entries.append(("shape_keys/pose_correctives.npz", psd_path))
     for folder in ("masks", "textures"):
         sub = wrinkle_dir / folder
         require(sub.is_dir())

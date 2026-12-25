@@ -14,7 +14,7 @@ if str(ROOT) not in sys.path:
 from engine import rig  # noqa: E402
 
 
-DEFAULT_JOB_GLB = Path("jobs/ce65837548b14182898c65143c742e58/model.glb")
+DEFAULT_JOB_GLB = Path("jobs/223d22b476f44a99aa918811417e5af4/model.glb")
 DEFAULT_OUT_DIR = Path("assets/wrinkle_rig")
 
 

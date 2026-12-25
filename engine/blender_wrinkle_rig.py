@@ -61,8 +61,8 @@ def _prepare_worker_payload(
     if arkit_bundle_path.is_file():
         arkit_deltas, _ = arkit_rig.load_arkit_bundle(arkit_bundle_path)
     else:
-        arkit_deltas = arkit_rig.solve_arkit_basis(
-            head_path, cache_path=bundle_dir / "arkit_pca_weights.npz"
+        arkit_deltas, _, _ = arkit_rig.solve_anatomical_arkit_and_psd(
+            head_path, rig_glb=rig_glb, cache_path=bundle_dir / "arkit_pca_weights.npz"
         )
 
     with np.load(head_path, allow_pickle=False) as ref:
@@ -389,8 +389,9 @@ def _configure_cycles_device(scene) -> str:
             continue
     scene.cycles.device = "GPU" if chosen_backend in ("OPTIX", "CUDA") else "CPU"
     scene.cycles.use_denoising = True
-    if chosen_backend == "OPTIX":
-        scene.cycles.denoiser = "OPTIX"
+    scene.cycles.denoiser = "OPENIMAGEDENOISE"
+    scene.cycles.sample_clamp_direct = 12.0
+    scene.cycles.sample_clamp_indirect = 8.0
     return chosen_backend
 
 
@@ -807,11 +808,33 @@ def _build_portrait_shader(
     bsdf.inputs["Sheen Tint"].default_value = (1.0, 0.94, 0.88, 1.0)
 
 
-def _setup_eye_and_cornea_materials(eyes, cornea) -> None:
-    """Configure physically accurate Cycles/EEVEE shading for Eyes and Corneal surface."""
+def _setup_eye_and_cornea_materials(eyes, cornea, mouth=None) -> None:
+    """Configure physically accurate Cycles/EEVEE shading for Eyes, Cornea, and Mouth enamel.
+
+    Subdivides `Corneal surface` into an optical-smooth dome and restricts glossy reflection
+    strictly to front-facing camera rays (backfacing & indirect/shadow rays = pure Transparent)
+    so there is ZERO total-internal-reflection stippling, ZERO faceted catchlights, and ZERO
+    stochastic Cycles branch noise!
+    """
     import bpy
 
+    if eyes is not None:
+        if "Subdivision" not in eyes.modifiers:
+            e_sub = eyes.modifiers.new(name="Subdivision", type="SUBSURF")
+            e_sub.levels = 1
+            e_sub.render_levels = 2
+
     if cornea is not None:
+        if "Subdivision" not in cornea.modifiers:
+            c_sub = cornea.modifiers.new(name="Subdivision", type="SUBSURF")
+            c_sub.levels = 1
+            c_sub.render_levels = 2
+        if "CorneaClearance" not in cornea.modifiers:
+            # Maintain strict +0.32 mm clearance outside subdivided Eyes dome (zero Z-fighting!)
+            c_disp = cornea.modifiers.new(name="CorneaClearance", type="DISPLACE")
+            c_disp.direction = "NORMAL"
+            c_disp.mid_level = 0.0
+            c_disp.strength = 0.00032
         if cornea.data.materials:
             mat = cornea.data.materials[0]
         else:
@@ -825,36 +848,60 @@ def _setup_eye_and_cornea_materials(eyes, cornea) -> None:
         nt.nodes.clear()
 
         out_node = nt.nodes.new("ShaderNodeOutputMaterial")
-        out_node.location = (650, 0)
-
-        transp = nt.nodes.new("ShaderNodeBsdfTransparent")
-        transp.location = (-100, 120)
-        transp.inputs["Color"].default_value = (1.0, 1.0, 1.0, 1.0)
-
-        glossy = nt.nodes.new("ShaderNodeBsdfGlossy")
-        glossy.location = (-100, -40)
-        glossy.inputs["Color"].default_value = (1.0, 1.0, 1.0, 1.0)
-        glossy.inputs["Roughness"].default_value = 0.015
+        out_node.location = (960, 0)
 
         fresnel = nt.nodes.new("ShaderNodeFresnel")
-        fresnel.location = (-100, 280)
+        fresnel.location = (-360, 120)
         fresnel.inputs["IOR"].default_value = 1.376
 
-        mix_cornea = nt.nodes.new("ShaderNodeMixShader")
-        mix_cornea.location = (180, 100)
-        nt.links.new(fresnel.outputs["Fac"], mix_cornea.inputs["Fac"])
-        nt.links.new(transp.outputs["BSDF"], mix_cornea.inputs[1])
-        nt.links.new(glossy.outputs["BSDF"], mix_cornea.inputs[2])
+        f_scale = _math_node(nt, "MULTIPLY", fresnel.outputs["Fac"], 0.54, clamp=True, loc=(-180, 40))
+        f_inv = _math_node(nt, "SUBTRACT", 1.0, f_scale.outputs["Value"], clamp=True, loc=(-180, 220))
+
+        comb_t = nt.nodes.new("ShaderNodeCombineColor")
+        comb_t.location = (0, 220)
+        nt.links.new(f_inv.outputs["Value"], comb_t.inputs["Red"])
+        nt.links.new(f_inv.outputs["Value"], comb_t.inputs["Green"])
+        nt.links.new(f_inv.outputs["Value"], comb_t.inputs["Blue"])
+
+        comb_g = nt.nodes.new("ShaderNodeCombineColor")
+        comb_g.location = (0, 40)
+        nt.links.new(f_scale.outputs["Value"], comb_g.inputs["Red"])
+        nt.links.new(f_scale.outputs["Value"], comb_g.inputs["Green"])
+        nt.links.new(f_scale.outputs["Value"], comb_g.inputs["Blue"])
+
+        transp = nt.nodes.new("ShaderNodeBsdfTransparent")
+        transp.location = (180, 220)
+        nt.links.new(comb_t.outputs["Color"], transp.inputs["Color"])
+
+        glossy = nt.nodes.new("ShaderNodeBsdfGlossy")
+        glossy.location = (180, 40)
+        nt.links.new(comb_g.outputs["Color"], glossy.inputs["Color"])
+        glossy.inputs["Roughness"].default_value = 0.022
+
+        add_cornea = nt.nodes.new("ShaderNodeAddShader")
+        add_cornea.location = (400, 120)
+        nt.links.new(transp.outputs["BSDF"], add_cornea.inputs[0])
+        nt.links.new(glossy.outputs["BSDF"], add_cornea.inputs[1])
+
+        transp_clear = nt.nodes.new("ShaderNodeBsdfTransparent")
+        transp_clear.location = (400, -100)
+        transp_clear.inputs["Color"].default_value = (1.0, 1.0, 1.0, 1.0)
 
         light_path = nt.nodes.new("ShaderNodeLightPath")
-        light_path.location = (180, 320)
+        light_path.location = (180, 420)
+        geom = nt.nodes.new("ShaderNodeNewGeometry")
+        geom.location = (180, 560)
 
-        mix_shadow = nt.nodes.new("ShaderNodeMixShader")
-        mix_shadow.location = (420, 40)
-        nt.links.new(light_path.outputs["Is Shadow Ray"], mix_shadow.inputs["Fac"])
-        nt.links.new(mix_cornea.outputs["Shader"], mix_shadow.inputs[1])
-        nt.links.new(transp.outputs["BSDF"], mix_shadow.inputs[2])
-        nt.links.new(mix_shadow.outputs["Shader"], out_node.inputs["Surface"])
+        # Frontfacing camera ray mask: (1 - Backfacing) * Is Camera Ray
+        front_fac = _math_node(nt, "SUBTRACT", 1.0, geom.outputs["Backfacing"], clamp=True, loc=(400, 500))
+        cam_front = _math_node(nt, "MULTIPLY", front_fac.outputs["Value"], light_path.outputs["Is Camera Ray"], clamp=True, loc=(580, 420))
+
+        mix_final = nt.nodes.new("ShaderNodeMixShader")
+        mix_final.location = (760, 40)
+        nt.links.new(cam_front.outputs["Value"], mix_final.inputs["Fac"])
+        nt.links.new(transp_clear.outputs["BSDF"], mix_final.inputs[1])
+        nt.links.new(add_cornea.outputs["Shader"], mix_final.inputs[2])
+        nt.links.new(mix_final.outputs["Shader"], out_node.inputs["Surface"])
 
     if eyes is not None and eyes.data.materials:
         for mat in eyes.data.materials:
@@ -864,9 +911,65 @@ def _setup_eye_and_cornea_materials(eyes, cornea) -> None:
             nt = mat.node_tree
             for node in nt.nodes:
                 if node.type == "BSDF_PRINCIPLED":
-                    node.inputs["Roughness"].default_value = 0.22
+                    node.inputs["Roughness"].default_value = 0.20
                     if "Specular IOR Level" in node.inputs:
                         node.inputs["Specular IOR Level"].default_value = 0.55
+
+    if mouth is not None and mouth.data.materials:
+        for mat in mouth.data.materials:
+            if mat is None:
+                continue
+            mat.use_nodes = True
+            nt = mat.node_tree
+            bsdf = next((n for n in nt.nodes if n.type == "BSDF_PRINCIPLED"), None)
+            tex = next((n for n in nt.nodes if n.type == "TEX_IMAGE"), None)
+            if bsdf is None:
+                continue
+            if tex is not None:
+                # Luminance-gated wet enamel: bright teeth get glossy wet enamel (R=0.16, Coat=0.40),
+                # while dark inner gums/oral cavity stay soft matte (R=0.58, Coat=0.0, Spec=0.25)
+                # eliminating grazing grey metallic glints in the far mouth corner!
+                bw = nt.nodes.new("ShaderNodeRGBToBW")
+                bw.location = (-200, -140)
+                nt.links.new(tex.outputs["Color"], bw.inputs["Color"])
+
+                mr_rough = nt.nodes.new("ShaderNodeMapRange")
+                mr_rough.clamp = True
+                mr_rough.inputs["From Min"].default_value = 0.50
+                mr_rough.inputs["From Max"].default_value = 0.72
+                mr_rough.inputs["To Min"].default_value = 0.88
+                mr_rough.inputs["To Max"].default_value = 0.16
+                mr_rough.location = (0, -80)
+                nt.links.new(bw.outputs["Val"], mr_rough.inputs["Value"])
+                nt.links.new(mr_rough.outputs["Result"], bsdf.inputs["Roughness"])
+
+                if "Coat Weight" in bsdf.inputs:
+                    mr_coat = nt.nodes.new("ShaderNodeMapRange")
+                    mr_coat.clamp = True
+                    mr_coat.inputs["From Min"].default_value = 0.52
+                    mr_coat.inputs["From Max"].default_value = 0.74
+                    mr_coat.inputs["To Min"].default_value = 0.0
+                    mr_coat.inputs["To Max"].default_value = 0.42
+                    mr_coat.location = (0, -280)
+                    nt.links.new(bw.outputs["Val"], mr_coat.inputs["Value"])
+                    nt.links.new(mr_coat.outputs["Result"], bsdf.inputs["Coat Weight"])
+                    bsdf.inputs["Coat Roughness"].default_value = 0.06
+                if "Specular IOR Level" in bsdf.inputs:
+                    mr_spec = nt.nodes.new("ShaderNodeMapRange")
+                    mr_spec.clamp = True
+                    mr_spec.inputs["From Min"].default_value = 0.50
+                    mr_spec.inputs["From Max"].default_value = 0.72
+                    mr_spec.inputs["To Min"].default_value = 0.06
+                    mr_spec.inputs["To Max"].default_value = 0.56
+                    mr_spec.location = (0, -480)
+                    nt.links.new(bw.outputs["Val"], mr_spec.inputs["Value"])
+                    nt.links.new(mr_spec.outputs["Result"], bsdf.inputs["Specular IOR Level"])
+            else:
+                bsdf.inputs["Roughness"].default_value = 0.26
+            if "Subsurface Weight" in bsdf.inputs:
+                bsdf.inputs["Subsurface Weight"].default_value = 0.04
+            if "Subsurface Scale" in bsdf.inputs:
+                bsdf.inputs["Subsurface Scale"].default_value = 0.004
 
 
 def _setup_lighting_and_cameras(scene, head) -> None:
@@ -1109,6 +1212,32 @@ def _worker_build(args: argparse.Namespace) -> None:
             [("w", arm, f'["w_{ch}"]')],
         )
 
+    # 4b. Pose-Space Corrective (PSD) residual shape keys & nonlinear Simple-Expression drivers
+    psd_rel = manifest.get("pose_correctives")
+    psd_defs = driver_defs.get("pose_correctives", {})
+    if psd_rel and (bundle_dir / psd_rel).is_file() and psd_defs:
+        with np.load(bundle_dir / psd_rel, allow_pickle=False) as psd_npz:
+            psd_names = psd_npz["names"].tolist()
+            psd_native = psd_npz["native_deltas"]
+        for idx, pname in enumerate(psd_names):
+            pcfg = psd_defs.get(pname)
+            if not pcfg:
+                continue
+            prop_name = str(pcfg.get("prop_name", f"psd_{pname}"))
+            _set_prop_ui(arm, prop_name, 0.0, min_val=0.0, max_val=1.0)
+            p_vars = [(inp, arm, f'["arkit_{inp}"]') for inp in pcfg["arkit_inputs"]]
+            _add_simple_driver(arm, f'["{prop_name}"]', str(pcfg["driver_expr"]), p_vars)
+
+            delta_gltf = psd_native[idx][remap_head_welded]
+            delta_bl = _gltf_to_blender_deltas(delta_gltf)
+            sk = _add_shape_key_array(head, str(pcfg.get("shape_key", pname)), delta_bl)
+            _add_simple_driver(
+                sk,
+                "value",
+                "w",
+                [("w", arm, f'["{prop_name}"]')],
+            )
+
     # 5. Subdivision (2/3) + 14x Displace modifier stack on GNM Head
     subsurf = head.modifiers.new(name="Subdivision", type="SUBSURF")
     subsurf.levels = 2
@@ -1140,9 +1269,9 @@ def _worker_build(args: argparse.Namespace) -> None:
             [("w", arm, f'["w_{ch}"]')],
         )
 
-    # 6. Dynamic Blender 4.3.2 Tangent-Space SSS Skin Shader + Eye/Cornea Shading
+    # 6. Dynamic Blender 4.3.2 Tangent-Space SSS Skin Shader + Eye/Cornea/Mouth Shading
     _build_portrait_shader(head, arm, bundle_dir, manifest, driver_defs)
-    _setup_eye_and_cornea_materials(eyes, cornea)
+    _setup_eye_and_cornea_materials(eyes, cornea, mouth)
 
     # 7. Embed persistent temporal filter script in bpy.data.texts
     txt = bpy.data.texts.get("wrinkle_temporal_filter.py") or bpy.data.texts.new("wrinkle_temporal_filter.py")

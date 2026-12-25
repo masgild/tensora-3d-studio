@@ -72,17 +72,17 @@ WRINKLE_REGIONS: tuple[WrinkleRegionSpec, ...] = (
         vertex_groups=("forehead_region",),
         disp_min_m=0.00010,
         disp_max_m=0.00028,
-        disp_amp_m=0.00022,
-        low_freq_amp_m=0.00055,
+        disp_amp_m=0.00024,
+        low_freq_amp_m=0.00072,
         default_c_start=0.015,
         default_c_full=0.095,
         crest_prior_mode="forehead_arch",
-        trough_sigma_mm=0.95,
-        crease_spacing_mm=6.2,
-        shoulder_ratio=0.38,
+        trough_sigma_mm=1.65,
+        crease_spacing_mm=7.2,
+        shoulder_ratio=0.48,
         roughness_base=0.43,
-        roughness_comp_delta=0.85,
-        cavity_strength=0.85,
+        roughness_comp_delta=0.75,
+        cavity_strength=0.62,
         arkit_inputs_mid=("browInnerUp", "browOuterUpLeft", "browOuterUpRight", "browDownLeft", "browDownRight"),
     ),
     WrinkleRegionSpec(
@@ -93,17 +93,17 @@ WRINKLE_REGIONS: tuple[WrinkleRegionSpec, ...] = (
         vertex_groups=("middle_brow_region", "left_brow_region", "right_brow_region"),
         disp_min_m=0.00014,
         disp_max_m=0.00035,
-        disp_amp_m=0.00022,
-        low_freq_amp_m=0.00042,
+        disp_amp_m=0.00032,
+        low_freq_amp_m=0.00072,
         default_c_start=0.012,
         default_c_full=0.065,
         crest_prior_mode="glabella_vertical",
-        trough_sigma_mm=0.95,
-        crease_spacing_mm=5.4,
-        shoulder_ratio=0.42,
+        trough_sigma_mm=1.78,
+        crease_spacing_mm=6.4,
+        shoulder_ratio=0.52,
         roughness_base=0.45,
-        roughness_comp_delta=0.92,
-        cavity_strength=0.95,
+        roughness_comp_delta=0.82,
+        cavity_strength=0.72,
         arkit_inputs_mid=("browDownLeft", "browDownRight", "browInnerUp", "browOuterUpLeft", "browOuterUpRight"),
     ),
     WrinkleRegionSpec(
@@ -114,17 +114,17 @@ WRINKLE_REGIONS: tuple[WrinkleRegionSpec, ...] = (
         vertex_groups=("nose_region", "middle_brow_region"),
         disp_min_m=0.00008,
         disp_max_m=0.00020,
-        disp_amp_m=0.00016,
-        low_freq_amp_m=0.00040,
+        disp_amp_m=0.00019,
+        low_freq_amp_m=0.00048,
         default_c_start=0.012,
         default_c_full=0.070,
         crest_prior_mode="nasal_horizontal",
-        trough_sigma_mm=0.82,
+        trough_sigma_mm=0.90,
         crease_spacing_mm=4.6,
-        shoulder_ratio=0.38,
+        shoulder_ratio=0.42,
         roughness_base=0.43,
-        roughness_comp_delta=0.80,
-        cavity_strength=0.80,
+        roughness_comp_delta=0.85,
+        cavity_strength=0.88,
         arkit_inputs_mid=("noseSneerLeft", "noseSneerRight", "browDownLeft", "browDownRight", "eyeSquintLeft", "eyeSquintRight", "browInnerUp"),
     ),
     WrinkleRegionSpec(
@@ -135,17 +135,17 @@ WRINKLE_REGIONS: tuple[WrinkleRegionSpec, ...] = (
         vertex_groups=("{side}_orbital_region", "{side}_temple_region"),
         disp_min_m=0.00004,
         disp_max_m=0.00018,
-        disp_amp_m=0.00015,
-        low_freq_amp_m=0.00040,
+        disp_amp_m=0.00007,
+        low_freq_amp_m=0.00024,
         default_c_start=0.014,
         default_c_full=0.080,
         crest_prior_mode="crows_radial",
-        trough_sigma_mm=0.72,
-        crease_spacing_mm=4.0,
-        shoulder_ratio=0.36,
+        trough_sigma_mm=1.65,
+        crease_spacing_mm=6.2,
+        shoulder_ratio=0.48,
         roughness_base=0.52,
-        roughness_comp_delta=0.85,
-        cavity_strength=0.78,
+        roughness_comp_delta=0.45,
+        cavity_strength=0.20,
         arkit_inputs_mid=("jawOpen",),
         arkit_inputs_side=("eyeSquint", "cheekSquint", "mouthSmile", "browOuterUp"),
     ),
@@ -157,19 +157,19 @@ WRINKLE_REGIONS: tuple[WrinkleRegionSpec, ...] = (
         vertex_groups=("{side}_orbital_region", "{side}_infraorbital_region"),
         disp_min_m=0.00003,
         disp_max_m=0.00010,
-        disp_amp_m=0.00008,
+        disp_amp_m=0.00009,
         low_freq_amp_m=0.00035,
         default_c_start=0.012,
         default_c_full=0.072,
         crest_prior_mode="eyelid_concentric",
-        trough_sigma_mm=0.68,
-        crease_spacing_mm=3.6,
-        shoulder_ratio=0.34,
+        trough_sigma_mm=0.82,
+        crease_spacing_mm=3.8,
+        shoulder_ratio=0.38,
         roughness_base=0.53,
         roughness_comp_delta=0.75,
-        cavity_strength=0.68,
+        cavity_strength=0.55,
         arkit_inputs_mid=("jawOpen",),
-        arkit_inputs_side=("eyeSquint", "cheekSquint", "eyeBlink"),
+        arkit_inputs_side=("eyeSquint", "cheekSquint", "mouthSmile", "eyeBlink"),
     ),
     WrinkleRegionSpec(
         region_id="06_bunny_lines",
@@ -179,19 +179,19 @@ WRINKLE_REGIONS: tuple[WrinkleRegionSpec, ...] = (
         vertex_groups=("nose_region",),
         disp_min_m=0.00005,
         disp_max_m=0.00015,
-        disp_amp_m=0.00012,
-        low_freq_amp_m=0.00038,
+        disp_amp_m=0.00015,
+        low_freq_amp_m=0.00082,
         default_c_start=0.012,
         default_c_full=0.072,
         crest_prior_mode="bunny_oblique",
-        trough_sigma_mm=0.72,
-        crease_spacing_mm=3.8,
-        shoulder_ratio=0.38,
+        trough_sigma_mm=1.70,
+        crease_spacing_mm=5.2,
+        shoulder_ratio=0.58,
         roughness_base=0.44,
-        roughness_comp_delta=0.78,
-        cavity_strength=0.75,
+        roughness_comp_delta=0.92,
+        cavity_strength=0.92,
         arkit_inputs_mid=("mouthPucker", "jawOpen"),
-        arkit_inputs_side=("noseSneer", "cheekSquint", "mouthUpperUp"),
+        arkit_inputs_side=("noseSneer", "cheekSquint", "mouthUpperUp", "mouthSmile"),
     ),
     WrinkleRegionSpec(
         region_id="07_nasolabial",
@@ -201,17 +201,17 @@ WRINKLE_REGIONS: tuple[WrinkleRegionSpec, ...] = (
         vertex_groups=("{side}_infraorbital_region", "{side}_cheek_region", "upper_lip_region"),
         disp_min_m=0.00015,
         disp_max_m=0.00038,
-        disp_amp_m=0.00030,
-        low_freq_amp_m=0.00105,
+        disp_amp_m=0.00015,
+        low_freq_amp_m=0.00018,
         default_c_start=0.015,
         default_c_full=0.090,
         crest_prior_mode="nasolabial_arc",
-        trough_sigma_mm=1.15,
-        crease_spacing_mm=7.5,
-        shoulder_ratio=0.45,
+        trough_sigma_mm=3.20,
+        crease_spacing_mm=13.0,
+        shoulder_ratio=0.78,
         roughness_base=0.48,
-        roughness_comp_delta=0.90,
-        cavity_strength=0.92,
+        roughness_comp_delta=0.25,
+        cavity_strength=0.06,
         arkit_inputs_mid=("mouthPucker", "jawOpen"),
         arkit_inputs_side=("mouthSmile", "cheekSquint", "noseSneer", "mouthUpperUp"),
     ),
@@ -223,14 +223,14 @@ WRINKLE_REGIONS: tuple[WrinkleRegionSpec, ...] = (
         vertex_groups=("upper_lip_region", "lower_lip_region"),
         disp_min_m=0.00004,
         disp_max_m=0.00012,
-        disp_amp_m=0.00009,
+        disp_amp_m=0.00010,
         low_freq_amp_m=0.00045,
         default_c_start=0.014,
         default_c_full=0.085,
         crest_prior_mode="perioral_radial",
-        trough_sigma_mm=0.68,
+        trough_sigma_mm=0.72,
         crease_spacing_mm=3.5,
-        shoulder_ratio=0.34,
+        shoulder_ratio=0.36,
         roughness_base=0.49,
         roughness_comp_delta=0.80,
         cavity_strength=0.72,
@@ -247,17 +247,17 @@ WRINKLE_REGIONS: tuple[WrinkleRegionSpec, ...] = (
         vertex_groups=("chin_region",),
         disp_min_m=0.00003,
         disp_max_m=0.00011,
-        disp_amp_m=0.00008,
-        low_freq_amp_m=0.00045,
+        disp_amp_m=0.00011,
+        low_freq_amp_m=0.00055,
         default_c_start=0.012,
         default_c_full=0.072,
         crest_prior_mode="chin_dimple",
-        trough_sigma_mm=0.72,
+        trough_sigma_mm=0.80,
         crease_spacing_mm=3.6,
-        shoulder_ratio=0.36,
+        shoulder_ratio=0.42,
         roughness_base=0.53,
-        roughness_comp_delta=0.82,
-        cavity_strength=0.75,
+        roughness_comp_delta=0.88,
+        cavity_strength=0.88,
         arkit_inputs_mid=(
             "mouthShrugLower", "mouthPressLeft", "mouthPressRight", "mouthClose",
             "mouthPucker", "jawOpen", "mouthLowerDownLeft", "mouthLowerDownRight",
@@ -271,17 +271,17 @@ WRINKLE_REGIONS: tuple[WrinkleRegionSpec, ...] = (
         vertex_groups=("lower_lip_region", "chin_region"),
         disp_min_m=0.00005,
         disp_max_m=0.00016,
-        disp_amp_m=0.00012,
-        low_freq_amp_m=0.00048,
+        disp_amp_m=0.00016,
+        low_freq_amp_m=0.00060,
         default_c_start=0.012,
         default_c_full=0.075,
         crest_prior_mode="labiomental_arc",
-        trough_sigma_mm=0.92,
+        trough_sigma_mm=1.05,
         crease_spacing_mm=5.5,
-        shoulder_ratio=0.38,
+        shoulder_ratio=0.44,
         roughness_base=0.50,
-        roughness_comp_delta=0.82,
-        cavity_strength=0.80,
+        roughness_comp_delta=0.88,
+        cavity_strength=0.88,
         arkit_inputs_mid=(
             "mouthPressLeft", "mouthPressRight", "mouthShrugLower",
             "mouthClose", "mouthFrownLeft", "mouthFrownRight", "jawOpen",
@@ -677,6 +677,9 @@ def _canonical_pose_for_channel(spec: WrinkleRegionSpec, channel: str) -> tuple[
 def build_region_masks(
     template_pos: np.ndarray,
     groups: dict[str, np.ndarray],
+    *,
+    nasolabial_trajectories: dict[str, object] | None = None,
+    remap_prim: np.ndarray | None = None,
 ) -> dict[str, np.ndarray]:
     """Construct smooth, overlap-partitioned anatomical masks on vertex positions."""
     pos = np.asarray(template_pos, dtype=np.float64)
@@ -719,11 +722,11 @@ def build_region_masks(
     for side in ("L", "R"):
         sx = x * _side_sign(side)
         raw[f"04_crows_feet_{side}"] = (
-            _smoothstep(0.039, 0.045, sx)
-            * _smoothstep(0.070, 0.060, sx)
-            * _smoothstep(0.278, 0.286, y)
-            * _smoothstep(0.318, 0.309, y)
-            * _smoothstep(0.074, 0.088, z)
+            _smoothstep(0.041, 0.046, sx)
+            * _smoothstep(0.058, 0.052, sx)
+            * _smoothstep(0.288, 0.295, y)
+            * _smoothstep(0.312, 0.306, y)
+            * _smoothstep(0.080, 0.092, z)
         )
         raw[f"05_lower_eyelid_{side}"] = (
             _smoothstep(0.012, 0.019, sx)
@@ -739,15 +742,29 @@ def build_region_masks(
             * _smoothstep(0.295, 0.288, y)
             * _smoothstep(0.115, 0.124, z)
         )
-        t_y = np.clip((0.268 - y) / 0.044, 0.0, 1.0)
-        x_center = 0.021 + 0.015 * t_y
-        dist_fold = np.abs(sx - x_center)
-        raw[f"07_nasolabial_{side}"] = (
-            _smoothstep(0.016, 0.007, dist_fold)
-            * _smoothstep(0.220, 0.230, y)
-            * _smoothstep(0.276, 0.265, y)
-            * _smoothstep(0.098, 0.112, z)
-        )
+        if nasolabial_trajectories is not None and side in nasolabial_trajectories:
+            traj = nasolabial_trajectories[side]
+            d_nlf = traj.signed_dist_m[remap_prim] if remap_prim is not None else traj.signed_dist_m
+            s_nlf = traj.arc_param[remap_prim] if remap_prim is not None else traj.arc_param
+            # Compact anatomical parenthesis envelope: soft cheek shoulder (+14 mm), subtle medial lip (-7 mm),
+            # tapering cleanly to zero 5-8 mm superolateral to the mouth corner!
+            lat_fall = _smoothstep(0.015, 0.006, d_nlf)
+            med_fall = _smoothstep(-0.008, -0.002, d_nlf)
+            arc_fall = _smoothstep(-0.06, 0.12, s_nlf) * _smoothstep(0.94, 0.58, s_nlf)
+            raw[f"07_nasolabial_{side}"] = (
+                lat_fall * med_fall * arc_fall * _smoothstep(0.006, 0.012, sx) * _smoothstep(0.098, 0.112, z)
+            )
+        else:
+            t_y = np.clip((0.268 - y) / 0.044, 0.0, 1.0)
+            # Anatomically curved lateral bow (convex around mid-upper lip, tapering toward mouth)
+            x_center = 0.018 + 0.012 * t_y + 0.0045 * np.sin(math.pi * t_y)
+            dist_fold = np.abs(sx - x_center)
+            raw[f"07_nasolabial_{side}"] = (
+                _smoothstep(0.017, 0.007, dist_fold)
+                * _smoothstep(0.220, 0.230, y)
+                * _smoothstep(0.276, 0.265, y)
+                * _smoothstep(0.098, 0.112, z)
+            )
 
     ell_r = np.sqrt((ax / 0.031) ** 2 + ((y - 0.2315) / 0.0155) ** 2)
     raw["08_perioral"] = (
@@ -756,10 +773,10 @@ def build_region_masks(
         * _smoothstep(0.112, 0.122, z)
     )
     raw["09_chin_dimpling"] = (
-        _smoothstep(0.026, 0.017, ax)
-        * _smoothstep(0.182, 0.189, y)
-        * _smoothstep(0.210, 0.203, y)
-        * _smoothstep(0.100, 0.115, z)
+        _smoothstep(0.018, 0.010, ax)
+        * _smoothstep(0.184, 0.190, y)
+        * _smoothstep(0.209, 0.203, y)
+        * _smoothstep(0.104, 0.116, z)
     )
     raw["10_labiomental"] = (
         _smoothstep(0.030, 0.019, ax)
@@ -1077,11 +1094,17 @@ def _anatomical_crest_prior(
         dir3[:, 0] = -dy
         dir3[:, 1] = dx
     elif mode == "bunny_oblique":
-        dir3[:, 0] = side_sign * 0.72
-        dir3[:, 1] = -0.69
+        # True 3D diagonal across steeply tilted lateral nasal sidewall (includes -Z so projection
+        # onto sidewall normal runs ~40 deg obliquely from nasal root down-back toward cheek, NEVER vertical!)
+        dir3[:, 0] = side_sign * 0.52
+        dir3[:, 1] = -0.56
+        dir3[:, 2] = -0.64
     elif mode == "nasolabial_arc":
-        dir3[:, 0] = side_sign * 0.34
-        dir3[:, 1] = -0.94
+        # Steep anatomical parenthesis (  ) tangent: descends ~60 deg from alar crease and curves
+        # smoothly downward toward the lateral mouth corner (never handlebar/horizontal!).
+        t_arc = np.clip((0.266 - y) / 0.040, 0.0, 1.0)
+        dir3[:, 0] = side_sign * (0.36 * (1.0 - t_arc) + 0.02 * t_arc)
+        dir3[:, 1] = -(0.93 * (1.0 - t_arc) + 1.00 * t_arc)
     elif mode == "perioral_radial":
         dir3[:, 0] = x
         dir3[:, 1] = (y - 0.2315) * 1.4
@@ -1131,19 +1154,28 @@ def _trace_streamlines_and_eval(
 
     c_scale = max(float(np.percentile(patch_c[active], 85)), 1e-4)
     priority = patch_mask * (0.35 + 0.65 * np.clip(patch_c / c_scale, 0.0, 1.0))
+    if spec.region_id == "02_glabella":
+        # Anchor the two vertical "11" corrugator creases flanking X=0 (never a single knife crack at X=0!)
+        priority = priority * _smoothstep(0.0020, 0.0045, np.abs(patch_tpos[..., 0]))
     occupied = ~active
     polylines_3d: list[np.ndarray] = []
     crease_sigmas: list[float] = []
     crease_amps: list[float] = []
 
     if spec.region_id == "02_glabella":
-        max_creases = 6
-    elif spec.region_id in ("08_perioral", "04_crows_feet"):
-        max_creases = 18
+        max_creases = 3
+    elif spec.region_id == "04_crows_feet":
+        max_creases = 4
+    elif spec.region_id == "06_bunny_lines":
+        max_creases = 4
+    elif spec.region_id == "08_perioral":
+        max_creases = 16
     elif spec.region_id == "01_forehead":
-        max_creases = 10
+        max_creases = 5
+    elif spec.region_id == "07_nasolabial":
+        max_creases = 1
     else:
-        max_creases = 8
+        max_creases = 6
     step_mm = 1.0
     step_m = step_mm * 0.001
 
@@ -1285,10 +1317,14 @@ def _trace_streamlines_and_eval(
 
         tau = _smoothstep(0.0, 0.18, best_s) * _smoothstep(1.0, 0.82, best_s)
         sigma_t = sig_t_mm * (0.85 + 0.25 * tau) * (1.0 + 0.16 * w_noise_eval)
-        sigma_s = 2.2 * sigma_t
+        sigma_s = (2.6 if is_nasolabial else 2.2) * sigma_t
         kappa = spec.shoulder_ratio
         if is_nasolabial:
-            kappa = np.where(best_sign * side_sign > 0.0, spec.shoulder_ratio * 1.18, spec.shoulder_ratio * 0.72)
+            # Soft, broader raised shoulder on the lateral cheek fat-pad side; gentle minimal lip side
+            kappa = np.where(best_sign * side_sign > 0.0, spec.shoulder_ratio * 1.45, spec.shoulder_ratio * 0.42)
+            # Taper crease depth smoothly toward the mouth corner
+            mouth_taper = _smoothstep(1.0, 0.58, best_s) * 0.65 + 0.35
+            tau = tau * mouth_taper
 
         dt_ratio = min_d_mm / np.maximum(sigma_t, 0.25)
         ds_ratio = min_d_mm / np.maximum(sigma_s, 0.55)
@@ -1326,16 +1362,38 @@ def _trace_streamlines_and_eval(
     bevel_hp = bevel_grid - gaussian_filter(bevel_grid, sigma=3.5)
 
     comp_gain = 0.25 + 0.75 * np.clip(patch_c[ey, ex] / max(float(np.percentile(patch_c[ey, ex], 85)), 1e-4), 0.0, 1.0)
-    hf_grid = np.zeros((H, W), dtype=np.float64)
-    hf_grid[ey, ex] = (bevel_hp[ey, ex] + 0.45 * micro_furrows) * comp_gain * spec.disp_amp_m * 0.55
-    hf_uv = hf_grid.astype(np.float32)
-
-    cav_uv[ey, ex] = np.clip(cavity_accum * spec.cavity_strength, 0.0, 1.0).astype(np.float32)
-
-    disp_uv = gaussian_filter(disp_uv, sigma=1.2).astype(np.float32)
+    hf_scale = 0.02 if is_nasolabial else (0.30 if spec.region_id == "04_crows_feet" else 0.72)
+    # Soft, youthful broad-roll normal relief (ZERO razor-thin etched lines or aged spiderweb!)
+    disp_norm_gain = {
+        "01_forehead": 0.58,
+        "02_glabella": 0.62,
+        "03_nasal_bridge": 0.95,
+        "04_crows_feet": 0.24,
+        "05_lower_eyelid": 0.35,
+        "06_bunny_lines": 2.05,
+        "07_nasolabial": 0.0,
+        "08_perioral": 0.55,
+        "10_labiomental": 0.95,
+    }.get(spec.region_id, 0.55)
+    blur_sig = {
+        "07_nasolabial": 4.2,
+        "04_crows_feet": 2.4,
+        "02_glabella": 2.3,
+        "06_bunny_lines": 2.2,
+        "01_forehead": 2.1,
+    }.get(spec.region_id, 1.3)
+    disp_uv = gaussian_filter(disp_uv, sigma=blur_sig).astype(np.float32)
     min_after = float(np.min(disp_uv))
     if min_after < -1e-5:
         disp_uv = np.clip(disp_uv / abs(min_after), -1.0, 0.65)
+    hf_grid = np.zeros((H, W), dtype=np.float64)
+    hf_grid[ey, ex] = (
+        (bevel_hp[ey, ex] + 0.35 * micro_furrows) * comp_gain * spec.disp_amp_m * hf_scale
+        + disp_uv[ey, ex].astype(np.float64) * spec.disp_amp_m * disp_norm_gain
+    )
+    hf_uv = hf_grid.astype(np.float32)
+
+    cav_uv[ey, ex] = np.clip(cavity_accum * spec.cavity_strength, 0.0, 1.0).astype(np.float32)
     disp_uv = np.where(patch_mask >= 1e-3, disp_uv * patch_mask, 0.0).astype(np.float32)
     hf_uv = np.where(patch_mask >= 1e-3, hf_uv * patch_mask, 0.0).astype(np.float32)
     cav_uv = np.where(patch_mask >= 1e-3, cav_uv * patch_mask, 0.0).astype(np.float32)
@@ -1371,9 +1429,9 @@ def _synthesize_chin_dimples(
             if np.min(d2) * 1e6 < (2.8 ** 2):
                 continue
         centers.append(p)
-        radii.append(float(rng.uniform(0.95, 1.55)))
-        amps.append(float(rng.uniform(0.65, 1.05)))
-        if len(centers) >= 26:
+        radii.append(float(rng.uniform(1.05, 1.65)))
+        amps.append(float(rng.uniform(0.75, 1.15)))
+        if len(centers) >= 34:
             break
 
     eval_mask = patch_mask > 0.01
@@ -1413,7 +1471,11 @@ def _synthesize_chin_dimples(
     hf_grid = np.zeros((H, W), dtype=np.float64)
     hf_grid[ey, ex] = hf_accum
     hf_hp = hf_grid - gaussian_filter(hf_grid, sigma=3.5)
-    hf_uv = np.where(patch_mask >= 1e-3, hf_hp * spec.disp_amp_m * 0.7 * patch_mask, 0.0).astype(np.float32)
+    hf_uv = np.where(
+        patch_mask >= 1e-3,
+        (hf_hp * 1.15 + disp_uv.astype(np.float64) * 2.10) * spec.disp_amp_m * patch_mask,
+        0.0,
+    ).astype(np.float32)
     cav_uv[ey, ex] = np.clip(cav_accum * spec.cavity_strength, 0.0, 1.0).astype(np.float32)
     cav_uv = np.where(patch_mask >= 1e-3, cav_uv * patch_mask, 0.0).astype(np.float32)
     return disp_uv, hf_uv, cav_uv, len(centers)
@@ -1462,8 +1524,11 @@ def synthesize_region_fields(
     c_scale = max(calibration_entry.get("c_p90", 0.04), 1e-4)
     svd_cap = {
         "01_forehead": 0.25,
-        "02_glabella": 0.28,
-        "05_lower_eyelid": 0.22,
+        "02_glabella": 0.18,
+        "04_crows_feet": 0.20,
+        "05_lower_eyelid": 0.20,
+        "06_bunny_lines": 0.08,
+        "07_nasolabial": 0.05,
     }.get(spec.region_id, 1.0)
     svd_conf = np.clip(c_tri / (0.25 * c_scale), 0.0, svd_cap)[:, None]
     crest_blended = _normalize(svd_conf * (crest_svd * dot_sign) + (1.0 - svd_conf) * t_prior)
@@ -1476,7 +1541,7 @@ def synthesize_region_fields(
     edges_b = np.concatenate((t[:, 1], t[:, 2], t[:, 0], t[:, 0], t[:, 1], t[:, 2]))
     deg = np.maximum(1.0, np.bincount(edges_a, minlength=len(v0)).astype(np.float64))[:, None]
     smooth_d = norm_disp.copy()
-    n_smooth = 16 if spec.region_id in ("01_forehead", "02_glabella", "09_chin_dimpling") else 8
+    n_smooth = 24 if spec.region_id == "07_nasolabial" else (16 if spec.region_id in ("01_forehead", "02_glabella", "09_chin_dimpling") else 8)
     for _ in range(n_smooth):
         acc = np.zeros_like(smooth_d)
         np.add.at(acc, edges_a, smooth_d[edges_b])
@@ -1803,25 +1868,25 @@ def _channel_driver_formulas(channel: str) -> dict[str, object]:
         inputs = ["noseSneerLeft", "noseSneerRight", "browDownLeft", "browDownRight", "eyeSquintLeft", "eyeSquintRight", "browInnerUp"]
     elif rid == "04_crows_feet":
         es, cs, ms, bo = f"eyeSquint{s}", f"cheekSquint{s}", f"mouthSmile{s}", f"browOuterUp{s}"
-        u_str = f"0.60*{es}+0.30*{cs}+0.25*{ms}"
+        u_str = f"0.55*{es}+0.32*{cs}+0.22*{ms}+0.18*{ms}*{cs}"
         a_expr = f"clamp((1.0-pow(1.0+1.5*({u_str}),-2.0))/0.84,0.0,1.0)*(1.0-0.25*{bo})"
         s_expr = f"clamp(0.50*{bo}+0.30*jawOpen,0.0,1.0)"
         inputs = [es, cs, ms, bo, "jawOpen"]
     elif rid == "05_lower_eyelid":
-        es, cs, eb = f"eyeSquint{s}", f"cheekSquint{s}", f"eyeBlink{s}"
-        u_str = f"0.65*{es}+0.35*{cs}+0.15*{eb}"
+        es, cs, ms, eb = f"eyeSquint{s}", f"cheekSquint{s}", f"mouthSmile{s}", f"eyeBlink{s}"
+        u_str = f"0.58*{es}+0.38*{cs}+0.16*{ms}+0.18*{ms}*{cs}+0.12*{eb}"
         a_expr = f"pow(clamp({u_str},0.0,1.0),0.90)"
         s_expr = f"clamp(0.40*jawOpen*(1.0-{es}),0.0,1.0)"
-        inputs = [es, cs, eb, "jawOpen"]
+        inputs = [es, cs, ms, eb, "jawOpen"]
     elif rid == "06_bunny_lines":
-        ns, cs, mu = f"noseSneer{s}", f"cheekSquint{s}", f"mouthUpperUp{s}"
-        u_str = f"0.75*{ns}+0.25*{cs}+0.15*{mu}"
+        ns, cs, mu, ms = f"noseSneer{s}", f"cheekSquint{s}", f"mouthUpperUp{s}", f"mouthSmile{s}"
+        u_str = f"0.72*{ns}+0.22*{cs}+0.18*{mu}+0.16*{ms}*{ns}"
         a_expr = f"clamp((1.0-pow(1.0+1.6*({u_str}),-2.0))/0.852071,0.0,1.0)"
         s_expr = "clamp(0.50*mouthPucker+0.30*jawOpen,0.0,1.0)"
-        inputs = [ns, cs, mu, "mouthPucker", "jawOpen"]
+        inputs = [ns, cs, mu, ms, "mouthPucker", "jawOpen"]
     elif rid == "07_nasolabial":
         ms, cs, ns, mu = f"mouthSmile{s}", f"cheekSquint{s}", f"noseSneer{s}", f"mouthUpperUp{s}"
-        u_str = f"0.55*{ms}+0.30*{cs}+0.25*{ns}+0.20*{mu}"
+        u_str = f"0.52*{ms}+0.32*{cs}+0.26*{ns}+0.22*{mu}+0.18*{ms}*{cs}"
         a_expr = f"clamp((1.0-pow(1.0+1.5*({u_str}),-2.0))/0.84,0.0,1.0)*(1.0-0.30*mouthPucker)"
         s_expr = "clamp(0.75*jawOpen+0.40*mouthPucker,0.0,1.0)"
         inputs = [ms, cs, ns, mu, "mouthPucker", "jawOpen"]
@@ -1907,8 +1972,13 @@ def build_driver_definitions(
             "arkit_inputs": formulas["arkit_inputs"],
         }
 
+    if __package__:
+        from . import facial_anatomy
+    else:
+        import facial_anatomy
+
     return {
-        "version": 1,
+        "version": 2,
         "temporal": {
             "tau_attack": TAU_ATTACK_DEFAULT,
             "tau_release": TAU_RELEASE_DEFAULT,
@@ -1922,6 +1992,7 @@ def build_driver_definitions(
         },
         "mask_pack_layout": [list(row) for row in MASK_PACK_LAYOUT],
         "channels": channels_out,
+        "pose_correctives": facial_anatomy.build_psd_driver_definitions(),
     }
 
 
@@ -2017,6 +2088,8 @@ def generate_wrinkle_bundle(
     out_dir: Path,
     arkit_deltas: dict[str, np.ndarray] | None = None,
     head_npz: Path = HEAD,
+    psd_deltas: dict[str, np.ndarray] | None = None,
+    nasolabial_trajectories: dict[str, object] | None = None,
 ) -> dict:
     """Generate the complete multi-resolution wrinkle rig asset bundle from a fitted GLB."""
     rig_glb = Path(rig_glb)
@@ -2024,12 +2097,21 @@ def generate_wrinkle_bundle(
     head_npz = Path(head_npz)
     out_dir.mkdir(parents=True, exist_ok=True)
 
-    if arkit_deltas is None:
-        if __package__:
-            from .arkit_rig import solve_arkit_basis
-        else:
-            from arkit_rig import solve_arkit_basis
-        arkit_deltas = solve_arkit_basis(head_npz)
+    if __package__:
+        from . import arkit_rig, facial_anatomy
+    else:
+        import arkit_rig, facial_anatomy
+
+    if arkit_deltas is None or psd_deltas is None or nasolabial_trajectories is None:
+        enh_arkit, solved_psd, anat_info = arkit_rig.solve_anatomical_arkit_and_psd(
+            head_npz, rig_glb=rig_glb
+        )
+        if arkit_deltas is None:
+            arkit_deltas = enh_arkit
+        if psd_deltas is None:
+            psd_deltas = solved_psd
+        if nasolabial_trajectories is None:
+            nasolabial_trajectories = anat_info["nasolabial"]
 
     doc, data = _read_glb(rig_glb)
     p0 = doc["meshes"][0]["primitives"][0]
@@ -2054,7 +2136,12 @@ def generate_wrinkle_bundle(
         for k, v in arkit_deltas.items()
     }
 
-    vertex_masks = build_region_masks(template_pos_prim, groups_prim)
+    vertex_masks = build_region_masks(
+        template_pos_prim,
+        groups_prim,
+        nasolabial_trajectories=nasolabial_trajectories,
+        remap_prim=remap_prim,
+    )
     calibration = calibrate_compression_thresholds(
         v_rest_prim, arkit_deltas_prim, tris_prim, vertex_masks
     )
@@ -2184,17 +2271,32 @@ def generate_wrinkle_bundle(
         native_deltas=np.stack([channel_bakes[ch].low_freq_delta_native for ch in WRINKLE_CHANNELS], axis=0),
     )
 
+    psd_key_npz = keys_dir / "pose_correctives.npz"
+    psd_names = [spec.name for spec in facial_anatomy.POSE_CORRECTIVE_SPECS if spec.name in psd_deltas]
+    psd_native_stack = np.stack(
+        [np.asarray(psd_deltas[k], dtype=np.float32) for k in psd_names], axis=0
+    )
+    psd_prim_stack = psd_native_stack[:, remap_prim, :]
+    np.savez_compressed(
+        psd_key_npz,
+        names=np.asarray(psd_names),
+        remap_prim=remap_prim.astype(np.int32),
+        prim_deltas=psd_prim_stack.astype(np.float32),
+        native_deltas=psd_native_stack.astype(np.float32),
+    )
+
     driver_defs = build_driver_definitions(calibration=calibration)
     drivers_dir.mkdir(parents=True, exist_ok=True)
     drivers_json = drivers_dir / "wrinkle_drivers.json"
     drivers_json.write_text(json.dumps(driver_defs, indent=2), encoding="utf-8")
 
     manifest = {
-        "version": 1,
+        "version": 2,
         "rig_glb": str(rig_glb),
         "head_npz": str(head_npz),
         "atlas_resolution": [tex_w, tex_h],
         "channels": list(WRINKLE_CHANNELS),
+        "pose_correctives_list": psd_names,
         "masks": mask_files,
         "masks_packed": packed_files,
         "textures": {
@@ -2206,9 +2308,15 @@ def generate_wrinkle_bundle(
             "roughness_delta": "textures/roughness_delta.png",
         },
         "shape_keys": "shape_keys/wrinkle_low_keys.npz",
+        "pose_correctives": "shape_keys/pose_correctives.npz",
         "drivers": "drivers/wrinkle_drivers.json",
         "calibration": calibration,
         "crease_counts": {ch: channel_bakes[ch].crease_count for ch in WRINKLE_CHANNELS},
+        "nasolabial_curvature_mm": {
+            s: round(float(nasolabial_trajectories[s].curvature_offset_m * 1000.0), 3)
+            for s in ("L", "R")
+            if nasolabial_trajectories and s in nasolabial_trajectories
+        },
     }
     (out_dir / "manifest.json").write_text(json.dumps(manifest, indent=2), encoding="utf-8")
     return manifest

@@ -221,13 +221,23 @@ def build_face_wrinkle_rig(
         import face_wrinkles
         import blender_wrinkle_rig
 
-    arkit_deltas = arkit_rig.solve_arkit_basis(cache_path=out_path / "arkit_pca_weights.npz")
+    arkit_deltas, psd_deltas, anat_info = arkit_rig.solve_anatomical_arkit_and_psd(
+        rig_glb=rig_path,
+        cache_path=out_path / "arkit_pca_weights.npz",
+    )
     arkit_bundle = arkit_rig.save_arkit_bundle(
         out_path / "arkit_bundle.npz",
         arkit_deltas,
         rig_glb=rig_path,
+        psd_deltas=psd_deltas,
     )
-    bundle_info = face_wrinkles.generate_wrinkle_bundle(rig_path, out_path, arkit_deltas=arkit_deltas)
+    bundle_info = face_wrinkles.generate_wrinkle_bundle(
+        rig_path,
+        out_path,
+        arkit_deltas=arkit_deltas,
+        psd_deltas=psd_deltas,
+        nasolabial_trajectories=anat_info["nasolabial"],
+    )
     blend_path = blender_wrinkle_rig.build_blend_asset(
         rig_path,
         out_path,
