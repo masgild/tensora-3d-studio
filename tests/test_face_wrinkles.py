@@ -332,7 +332,7 @@ class TestWrinkleRegionsAndBundle(unittest.TestCase):
             cls.rig_glb = CACHED_RIG_GLB
         else:
             cls.rig_glb = cls.tmp_path / "rig.glb"
-            rig.build(MODEL_GLB, cls.rig_glb, "face")
+            rig.build(MODEL_GLB, cls.rig_glb, "face", include_wrinkles=False)
 
         cls.bundle_dir = cls.tmp_path / "wrinkle_bundle"
         cls.bundle_result = cls.fw.generate_wrinkle_bundle(cls.rig_glb, cls.bundle_dir)

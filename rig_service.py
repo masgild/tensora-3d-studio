@@ -21,13 +21,29 @@ def materialize(key,variant):
     folder=tempfile.TemporaryDirectory(prefix='rig-',dir=tmp)
     try:
         path=Path(folder.name)/'rig.glb'
-        build(src,path,mode)
+        build(src,path,mode,include_wrinkles=False)
     except Exception:
         folder.cleanup()
         raise
     if cache:cache[1].cleanup()
     cache=(stamp,folder,path)
     return path
+
+def materialize_wrinkle_rig(src_rig_glb):
+    wrinkle_dir=src_rig_glb.parent/'wrinkle_rig'
+    blend_path=wrinkle_dir/'head_wrinkle_rig.blend'
+    manifest_path=wrinkle_dir/'manifest.json'
+    if blend_path.is_file() and manifest_path.is_file():
+        return wrinkle_dir
+    tmp=pipe.ROOT/'tmp'
+    if shutil.disk_usage(tmp).free < 600*1024**2:
+        raise pipe.InputError('주름 리깅 저장에 600MB 이상의 여유 공간이 필요합니다.')
+    from engine.rig import build_face_wrinkle_rig
+    try:
+        build_face_wrinkle_rig(src_rig_glb, wrinkle_dir)
+    except RuntimeError as exc:
+        raise pipe.InputError(f'Blender 얼굴 주름 리깅 생성에 실패했습니다: {exc}') from exc
+    return wrinkle_dir
 
 def package(handler,key,variant,action,body):
     if not lock.acquire(blocking=False):raise pipe.Busy('리깅 준비 중입니다. 잠시 후 다시 시도해 주세요.')
@@ -71,6 +87,14 @@ def package(handler,key,variant,action,body):
             chunks = rig_delivery.portable_chunks(fp, doc, origin, changed)
             result = rig_delivery.deliver(key, variant, action, mode, chunks)
             if result is None:return handler.error(404)
+            if mode=='face':
+                blend_dest, wrinkle_zip = rig_delivery.wrinkle_targets(result)
+                wrinkle_dir = None
+                if action=='export' and not (blend_dest.exists() and wrinkle_zip.exists()):
+                    wrinkle_dir = materialize_wrinkle_rig(src)
+                wrinkle_info = rig_delivery.deliver_wrinkle_rig(result, wrinkle_dir, action)
+                if wrinkle_info is None:return handler.error(404)
+                result['wrinkleRig'] = wrinkle_info
             if action=='reveal':handler.server.reveal_exports()
             return handler.reply(200,result)
     except (KeyError, IndexError, struct.error, ValueError) as exc:

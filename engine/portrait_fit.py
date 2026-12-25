@@ -623,18 +623,26 @@ def solve_standalone_head(head):
     deg = np.maximum(adj.sum(1).A1, 1e-4)
     L = diags(deg) - adj
     L_norm = diags(1.0 / deg) @ L
-    # Spatially adaptive thin-plate stiffness:
+    # Spatially adaptive thin-plate stiffness (smoothly ramped to avoid any glabella crease!):
     # - Stiffer on bald cranial dome (marble-smooth sphere, zero sagittal waviness)
-    # - Crisper on midline nose/lips/chin (captures concave bridge, upturned tip & lip peaks)
+    # - Crisper on midline nose tip/bridge/chin (captures concave bridge & upturned tip)
+    # - Balanced on lips/glabella (prevents lip-seam micro-pinches and glabella ridge)
     # - Relaxed on lower neck flare (eliminates 1.12 trapezius excess)
     stiff = np.full(n_verts, 4.6, dtype=np.float64)
-    cranial_w = _ramp(ty, 318.0, 355.0) * skin_no_ear
-    stiff = stiff * (1.0 - cranial_w) + 7.8 * cranial_w
-    mid_feat = (
-        (groups["nose_region"] | groups["upper_lip"] | groups["lower_lip"] | groups["chin_region"])
-        & (np.abs(tx) < 24.0)
+    cranial_w = _ramp(ty, 322.0, 358.0) * skin_no_ear
+    stiff = stiff * (1.0 - cranial_w) + 7.6 * cranial_w
+    nose_tip_w = (
+        _ramp(np.abs(tx), 26.0, 12.0)
+        * _ramp(ty, 245.0, 260.0) * (1.0 - _ramp(ty, 294.0, 310.0))
+        * _ramp(tz, 102.0, 122.0)
     )
-    stiff[mid_feat] = 1.45
+    stiff = stiff * (1.0 - nose_tip_w) + 1.35 * nose_tip_w
+    lip_chin_w = (
+        _ramp(np.abs(tx), 28.0, 14.0)
+        * _ramp(ty, 180.0, 198.0) * (1.0 - _ramp(ty, 242.0, 254.0))
+        * _ramp(tz, 95.0, 118.0)
+    )
+    stiff = stiff * (1.0 - lip_chin_w) + 2.35 * lip_chin_w
     low_neck_w = _ramp(ty, 162.0, 120.0) * skin_no_ear
     stiff = stiff * (1.0 - low_neck_w) + 1.45 * low_neck_w
     reg_full = (L_norm.T @ diags(stiff) @ L_norm + 0.10 * L).tocsr()
@@ -838,7 +846,7 @@ def solve_standalone_head(head):
                 lip_chin_lo = float(proj_s[groups["middle_brow_region"], 1].min()) - 4.0 * scale_s
                 lip_chin_hi = chin_y_s + 4.0 * scale_s
                 in_feature = (levels_s[rows_s] >= lip_chin_lo) & (levels_s[rows_s] <= lip_chin_hi)
-                ant_wt = np.where(in_feature, 7.0, 2.6) * lash_w * dome_fade_s
+                ant_wt = np.where(in_feature, 8.2, 2.6) * lash_w * dome_fade_s
                 nape_y_lo = float(proj_s[groups["ears"], 1].mean())
                 in_nape = levels_s[rows_s] >= nape_y_lo
                 post_wt = np.where(in_nape, 3.4, 2.2) * dome_fade_s
@@ -851,13 +859,12 @@ def solve_standalone_head(head):
 
             # Exact 2D (Y, Z) closest-point contour matching for:
             # 1) Anterior midline nose bridge, upturned tip, columella, philtrum, lips & chin
-            # 2) Superior cranial dome arc (forehead -> crown -> occiput) — eliminates dome waviness!
             if side_contour_pts is not None:
                 pinv_yz_c = np.linalg.pinv(mat_s[1:])
-                # 1) Anterior facial midline (nose bridge, tip, lips, chin)
+                # Anterior facial midline (wider slightly on nasal tip & upper lip so tip projects cleanly!)
                 mid_ant_m = (
-                    skin_no_ear & (np.abs(tx) < 4.5) & (tz > 75.0)
-                    & (ty > 180.0) & (ty < 332.0)
+                    skin_no_ear & (np.abs(tx) < 6.0) & (tz > 80.0)
+                    & (ty > 180.0) & (ty < 318.0)
                 )
                 mid_ant_ids = np.flatnonzero(mid_ant_m)
                 if len(mid_ant_ids) >= 8:
@@ -877,8 +884,8 @@ def solve_standalone_head(head):
                         ok_a = (d_ant_mm < 10.0) & (lash_mid > 0.35)
                         if ok_a.any():
                             err_a2 = c_ant[near_ant[ok_a]] - p_mid[ok_a]
-                            dyz_a = np.clip(err_a2 @ pinv_yz_c, -4.5, 4.5)
-                            w_a = 4.2 * lash_mid[ok_a] * _huber_weights(d_ant_mm[ok_a], 3.0)
+                            dyz_a = np.clip(err_a2 @ pinv_yz_c, -4.8, 4.8)
+                            w_a = 5.0 * lash_mid[ok_a] * _huber_weights(d_ant_mm[ok_a], 3.0)
                             a_ids = mid_ant_ids[ok_a]
                             np.add.at(pin[2], a_ids, w_a)
                             np.add.at(rhs[2], a_ids, w_a * dyz_a[:, 1])
@@ -945,6 +952,35 @@ def solve_standalone_head(head):
 
         step_delta = _symmetric_delta(step_delta, mirror, surface)
         v_cur[live] += 0.72 * step_delta[live]
+
+    # Smooth glabella micro-polish (eliminates any subtle brow-center ridge in clay!)
+    glab_pol = (
+        _ramp(np.abs(tx), 22.0, 10.0)
+        * _ramp(ty, 300.0, 310.0) * (1.0 - _ramp(ty, 326.0, 338.0))
+        * _ramp(tz, 92.0, 112.0) * skin_no_ear
+    )
+    if np.any(glab_pol > 0.01):
+        for _ in range(3):
+            avg_g = (adj @ v_cur) / deg[:, None]
+            v_cur += (0.38 * glab_pol)[:, None] * (avg_g - v_cur)
+            avg_g = (adj @ v_cur) / deg[:, None]
+            v_cur -= (0.39 * glab_pol)[:, None] * (avg_g - v_cur)
+
+    # Gentle oral-fissure lip-seam micro-polish (eliminates any dark closed-lip micro-pinches in clay!)
+    lip_pair = (groups["upper_lip"] | groups["lower_lip"]) & skin
+    if lip_pair.any():
+        # Identify vertices right along the closed oral parting (inner lip seam where upper & lower meet)
+        u_l = groups["upper_lip"] & skin
+        l_l = groups["lower_lip"] & skin
+        seam_m = ((adj @ u_l.astype(float) > 0) & l_l) | ((adj @ l_l.astype(float) > 0) & u_l)
+        seam_ring = ((adj @ seam_m.astype(float) > 0) | seam_m) & lip_pair
+        if seam_ring.any():
+            d_lip = v_cur - v_id
+            w_lr = np.where(seam_m, 0.45, np.where(seam_ring, 0.22, 0.0))
+            for _ in range(3):
+                avg_l = (adj @ d_lip) / deg[:, None]
+                d_lip += w_lr[:, None] * (avg_l - d_lip)
+            v_cur = v_id + d_lip
 
     # Volume-preserving Taubin polish on bald cranial dome (eliminates any subtle sagittal faceting!)
     dome_pol = _ramp(ty, 325.0, 355.0) * skin_no_ear

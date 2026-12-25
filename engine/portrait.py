@@ -91,21 +91,21 @@ def _recalibrate_cameras(head, folder, vertices, front_cam):
                 ft = ft * (1.0 - delight_w[:, :, None]) + (tone_bgr * 1.02)[None, None, :] * delight_w[:, :, None]
                 front_tex = np.clip(ft, 0, 255).astype(np.uint8)
 
-            face_alpha = (body_views.ramp(z, .048, .100) * body_views.ramp(y, .182, .215)
-                          * (1 - body_views.ramp(y, .348, .395)) * (1 - body_views.ramp(abs(x), .048, .076))
-                          * body_views.ramp(normals[:, 2], .32, .78))
+            face_alpha = (body_views.ramp(z, .042, .098) * body_views.ramp(y, .182, .215)
+                          * (1 - body_views.ramp(y, .345, .395)) * (1 - body_views.ramp(abs(x), .044, .078))
+                          * body_views.ramp(normals[:, 2], .26, .76))
             core_1v = (groups['nose_region'] | groups['upper_lip'] | groups['lower_lip']
                        | groups['left_orbital_region'] | groups['right_orbital_region']
                        | groups['left_brow_region'] | groups['right_brow_region'] | groups['middle_brow_region'])
             face_alpha[core_1v] = np.maximum(face_alpha[core_1v], body_views.ramp(normals[core_1v, 2], .14, .46))
             neck_alpha = ((1 - body_views.ramp(y, .168, .202)) * body_views.ramp(y, .068, .095)
-                          * body_views.ramp(normals[:, 2], .38, .78)
+                          * body_views.ramp(normals[:, 2], .34, .76)
                           * body_views.ramp(normals[:, 1], -.42, -.05))
             alpha = np.maximum(face_alpha, neck_alpha)
-            # In 1-view mode, keep crisp front-facing outer ear photo detail while cleanly
-            # fading to 0 on grazing/side/back ear surfaces (zero horizontal smear in 3/4!)
+            # In 1-view mode, lightly project ONLY the front-facing outer ear helix/lobule
+            # (keeps frontal ear crisp while preventing any grazing orange concha smudge in 3/4!)
             ear_m1 = groups['ears']
-            alpha[ear_m1] = 0.62 * body_views.ramp(normals[ear_m1, 2], .46, .80) * body_views.ramp(margin_norm[ear_m1], 6.0, 18.0)
+            alpha[ear_m1] = 0.40 * body_views.ramp(normals[ear_m1, 2], .60, .88) * body_views.ramp(margin_norm[ear_m1], 7.0, 20.0)
             alpha *= body_views.ramp(margin_norm, 5.5, 19.0) * in_frame * not_vignette
 
         head.cameras[0] = (front_tex, pt, alpha)
@@ -142,8 +142,8 @@ def _recalibrate_cameras(head, folder, vertices, front_cam):
                   * (1 - body_views.ramp(tz, .012, .052)) * skin_ext)
         weight = np.maximum(weight, neck_w)
         # Keep side views off the outer eye corner / brow tail so frontal eyeliner stays razor-sharp
-        eye_guard = (body_views.ramp(ty, .275, .295) * (1 - body_views.ramp(ty, .322, .342))
-                     * body_views.ramp(tz, .072, .105) * (1 - body_views.ramp(abs(tx), .045, .062)))
+        eye_guard = (body_views.ramp(ty, .272, .295) * (1 - body_views.ramp(ty, .322, .344))
+                     * body_views.ramp(tz, .064, .102) * (1 - body_views.ramp(abs(tx), .048, .068)))
         weight *= 1.0 - eye_guard
         restrict_ear(slot, photo, points, weight, template, groups['ears'])
         if head.detail and slot in (2, 6):
@@ -156,11 +156,13 @@ def _recalibrate_cameras(head, folder, vertices, front_cam):
                            points.astype('f')[:, None, :], None, cv2.INTER_LINEAR).ravel()
         head.ear_valid[idx - 1] = body_views.ramp(margin / fit2['scale'], .7, 4.)
 
-        # Seamless 360° color/exposure equalization + normalized-convolution scalp illumination equalization!
+        # Seamless 360° color/exposure equalization + normalized-convolution scalp/neck illumination equalization!
         padded = head.cameras[idx][0].copy()
         fh_m = groups['forehead_region'] & skin_ext & (front_w0 > 0.4)
         cheek_ref_m = (groups['left_zygomatic_region'] | groups['right_zygomatic_region']) & skin_ext & (front_w0 > 0.4)
+        neck_ref_m = skin_ext & (ty > 0.105) & (ty < 0.175) & (front_w0 > 0.4)
         ref_skin = np.median(front_px0[fh_m if fh_m.sum() >= 20 else cheek_ref_m], axis=0)
+        ref_neck = np.median(front_px0[neck_ref_m], axis=0) if neck_ref_m.sum() >= 20 else ref_skin
         # Unified natural scalp target shared by BOTH side views (2, 6) AND back view (4) -> zero occipital seam!
         target_scalp = ref_skin * 0.95
         if slot in (2, 6):
@@ -171,30 +173,39 @@ def _recalibrate_cameras(head, folder, vertices, front_cam):
                 med_s = np.maximum(np.median(side_px[overlap], axis=0), 10.0)
                 gain = np.clip(med_f / med_s, 0.85, 1.24)
                 padded = np.clip(padded.astype(float) * gain[None, None, :], 0, 255).astype(np.uint8)
-            # ALWAYS run normalized-convolution low-frequency illumination equalization on bald scalp & neck
-            # (never gate behind overlap count! Tracks curved mastoid/occipital shadow cleanly without border bleed!)
+            # Normalized-convolution low-frequency illumination equalization:
+            # - Tight sigma (0.030*H) on bald scalp & right behind ear hull -> eliminates mastoid/occipital dark moat!
+            # - Broad sigma (0.058*H) on lateral neck matched to warm front neck tone -> zero vertical SCM streaks!
             pad_f = padded.astype(float)
             fg_s = (photo[1] > 0).astype(float)
-            sig_lf = max(12.0, padded.shape[0] * 0.032)
-            num_lf = cv2.GaussianBlur(pad_f * fg_s[:, :, None], (0, 0), sig_lf)
-            den_lf = np.maximum(cv2.GaussianBlur(fg_s, (0, 0), sig_lf), 1e-3)
-            low_freq = num_lf / den_lf[:, :, None]
+            sig_lf = max(11.0, padded.shape[0] * 0.030)
+            low_freq = cv2.GaussianBlur(pad_f * fg_s[:, :, None], (0, 0), sig_lf) / np.maximum(cv2.GaussianBlur(fg_s, (0, 0), sig_lf), 1e-3)[:, :, None]
+            sig_nk = max(20.0, padded.shape[0] * 0.058)
+            low_nk = cv2.GaussianBlur(pad_f * fg_s[:, :, None], (0, 0), sig_nk) / np.maximum(cv2.GaussianBlur(fg_s, (0, 0), sig_nk), 1e-3)[:, :, None]
             ear_x = float(np.median(points[groups['ears'] & ((template[:, 0] > 0) == (slot == 2)), 0]))
             brow_y_s = float(points[groups['forehead_region'], 1].max())
+            chin_y_s = float(points[groups['chin_region'], 1].max())
             yy_s, xx_s = np.mgrid[0:padded.shape[0], 0:padded.shape[1]]
             behind_face = body_views.ramp(xx_s, ear_x - 35.0, ear_x + 15.0) if slot == 2 else body_views.ramp(xx_s, ear_x + 35.0, ear_x - 15.0)
             above_brow = body_views.ramp(yy_s, brow_y_s + 10.0, brow_y_s - 45.0)
-            below_jaw = body_views.ramp(yy_s, float(points[groups['chin_region'], 1].max()) - 5.0, float(points[groups['chin_region'], 1].max()) + 42.0)
-            # Exclude ear bbox from scalp illumination equalization so ear shading stays crisp
+            below_jaw = body_views.ramp(yy_s, chin_y_s - 4.0, chin_y_s + 42.0)
+            # Exclude ONLY the exact ear convex hull (not a padded rectangle!) so skin immediately behind
+            # the ear helix & mastoid gets fully equalized -> eliminates dark curved behind-ear moat!
             exy0 = points[groups['ears'] & ((template[:, 0] > 0) == (slot == 2))]
-            ex_lo, ex_hi = exy0[:, 0].min() - 10.0, exy0[:, 0].max() + 10.0
-            ey_lo, ey_hi = exy0[:, 1].min() - 10.0, exy0[:, 1].max() + 10.0
-            in_ear_box = ((xx_s >= ex_lo) & (xx_s <= ex_hi) & (yy_s >= ey_lo) & (yy_s <= ey_hi)).astype(float)
-            in_ear_box = cv2.GaussianBlur(in_ear_box, (0, 0), 7.0)
-            scalp_neck_zone = np.maximum.reduce([behind_face, above_brow, below_jaw]) * fg_s * (1.0 - in_ear_box)
-            eq_gain = np.clip(target_scalp[None, None, :] / np.maximum(low_freq, 25.0), 0.84, 1.72)
-            blend_eq = 0.92 * scalp_neck_zone
-            pad_eq = pad_f * (1.0 - blend_eq[:, :, None] + blend_eq[:, :, None] * eq_gain)
+            in_ear_mask = np.zeros(padded.shape[:2], dtype=np.uint8)
+            if len(exy0) >= 6:
+                hull_e = cv2.convexHull(np.rint(exy0).astype(np.int32))
+                cv2.fillConvexPoly(in_ear_mask, hull_e, 255)
+                in_ear_mask = cv2.erode(in_ear_mask, np.ones((5, 5), np.uint8))
+            in_ear_f = cv2.GaussianBlur(in_ear_mask.astype(float) / 255.0, (0, 0), 4.0)
+            scalp_zone = np.maximum(behind_face, above_brow) * (1.0 - below_jaw) * fg_s * (1.0 - in_ear_f)
+            neck_zone = below_jaw * fg_s * (1.0 - in_ear_f)
+            eq_scalp = np.clip(target_scalp[None, None, :] / np.maximum(low_freq, 25.0), 0.84, 1.75)
+            eq_neck = np.clip(ref_neck[None, None, :] / np.maximum(low_nk, 25.0), 0.88, 1.38)
+            b_sc = 0.92 * scalp_zone[:, :, None]
+            b_nk = 0.78 * neck_zone[:, :, None]
+            # Combine scalp and neck illumination gains smoothly
+            pad_eq = pad_f * (1.0 - b_sc - b_nk + b_sc * eq_scalp + b_nk * eq_neck)
             padded = np.clip(pad_eq, 0, 255).astype(np.uint8)
             # Strictly monotonic soft shadow-toe lift on extreme ear-canal darkness (zero contrast inversion!)
             ear_side = groups['ears'] & ((template[:, 0] > 0) == (slot == 2))
@@ -365,11 +376,10 @@ def texture(head, uv, skin):
                 atlas_f = atlas.astype(np.float32)
                 # Add natural subject-matched aperiodic skin grain across all harmonically filled skin
                 atlas_f += grain * fill_map[:, :, None]
-                # Add delicate warm anatomical cavity shading inside occluded 1-view ear folds
-                ear_shade = cav_map * np.clip(fill_map * 1.4, 0.0, 1.0)
-                # Slight warm subsurface rose-tan tint inside concha/scapha (BGR order!)
-                tint = np.array([0.84, 0.87, 0.93], dtype=np.float32)
-                atlas_f = atlas_f * (1.0 - 0.55 * ear_shade[:, :, None]) + (atlas_f * tint[None, None, :]) * (0.55 * ear_shade[:, :, None])
+                # Add delicate neutral anatomical cavity shading inside occluded 1-view ear folds (zero orange shift!)
+                ear_shade = cav_map * np.clip(fill_map * 1.35, 0.0, 1.0)
+                tint = np.array([0.89, 0.90, 0.92], dtype=np.float32)
+                atlas_f = atlas_f * (1.0 - 0.42 * ear_shade[:, :, None]) + (atlas_f * tint[None, None, :]) * (0.42 * ear_shade[:, :, None])
                 atlas = np.clip(atlas_f, 0.0, 255.0).astype(np.uint8)
 
     tiles = []

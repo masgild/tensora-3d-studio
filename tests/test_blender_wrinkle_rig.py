@@ -286,7 +286,7 @@ class TestBlenderWrinkleRig(unittest.TestCase):
                 rig_glb = RIG_GLB
             else:
                 rig_glb = tmp / "rig.glb"
-                rig.build(MODEL_GLB, rig_glb, "face")
+                rig.build(MODEL_GLB, rig_glb, "face", include_wrinkles=False)
 
             bundle_dir = tmp / "bundle"
             face_wrinkles.generate_wrinkle_bundle(rig_glb, bundle_dir)

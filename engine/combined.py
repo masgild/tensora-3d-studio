@@ -250,26 +250,35 @@ class Portrait:
         if len(low):
             if not good.any():raise ValueError('유효한 얼굴 표면 색상이 없습니다.')
             if len(self.slots) == 1:
-                # In 1-view mode, anchor harmonic fill to the true well-lit cool/neutral
-                # frontal skin tone so ears, temples, scalp, and side neck match seamlessly!
+                # In 1-view mode, build a vertically-matched skin prior (forehead ivory for scalp/temple,
+                # neutral cheek for midface/ear, anterior neck for side/back neck) so there is ZERO
+                # warm/cool tone shift across the temple-to-scalp boundary!
                 vn_f = body.normals(self.vertices.astype(float), tri)
-                lit = (good & (vn_f[:, 2] > .70) & (y > .22) & (y < .35)
-                       & ~groups['left_orbital_region'] & ~groups['right_orbital_region']
-                       & ~groups['upper_lip'] & ~groups['lower_lip'] & ~groups['ears'])
-                prior = np.median(colors[lit if lit.sum() >= 30 else good], axis=0)
-                # Gently neutralize dark grazing-angle terminator drop & bright specular hot-spots
-                # on the boundary ring of `good` before harmonic extension!
+                lit_mid = (good & (vn_f[:, 2] > .68) & (y > .22) & (y < .34)
+                           & ~groups['left_orbital_region'] & ~groups['right_orbital_region']
+                           & ~groups['upper_lip'] & ~groups['lower_lip'] & ~groups['ears'])
+                prior_mid = np.median(colors[lit_mid if lit_mid.sum() >= 30 else good], axis=0)
+                lit_fh = good & groups['forehead_region'] & (vn_f[:, 2] > .62)
+                prior_scalp = np.median(colors[lit_fh], axis=0) if lit_fh.sum() >= 20 else prior_mid
+                lit_nk = good & (y > .105) & (y < .175) & (vn_f[:, 2] > .55)
+                prior_neck = np.median(colors[lit_nk], axis=0) if lit_nk.sum() >= 20 else prior_mid
+                w_sc = ramp(y, .275, .335)[:, None]
+                w_nk = (1. - ramp(y, .165, .225))[:, None]
+                w_md = np.clip(1. - w_sc - w_nk, 0., 1.)
+                prior_v = w_sc * prior_scalp[None, :] + w_md * prior_mid[None, :] + w_nk * prior_neck[None, :]
+                # Smoothly neutralize dark grazing terminator drop & bright lateral sheen hot-spots
+                # on the outer 2-ring boundary of `good` before harmonic extension!
                 bndry = good & ((graph @ (~good & active).astype(float)) > 0)
                 if bndry.any():
-                    prior_lum = float(prior @ np.array([.114, .587, .299]))
+                    p_lum = prior_v[bndry] @ np.array([.114, .587, .299])
                     b_lum = colors[bndry] @ np.array([.114, .587, .299])
-                    dark_fix = ramp(b_lum, prior_lum * .95, prior_lum * .76)
-                    bright_fix = ramp(b_lum, prior_lum * 1.05, prior_lum * 1.18)
+                    dark_fix = ramp(b_lum, p_lum * .96, p_lum * .78)
+                    bright_fix = ramp(b_lum, p_lum * 1.03, p_lum * 1.14)
                     fix = np.maximum(dark_fix, bright_fix)
-                    colors[bndry] = colors[bndry] * (1. - .75 * fix[:, None]) + prior * (.75 * fix[:, None])
-                tether = 6.0e-3
+                    colors[bndry] = colors[bndry] * (1. - .72 * fix[:, None]) + prior_v[bndry] * (.72 * fix[:, None])
+                tether = 2.8e-3
                 L = diags(np.asarray(graph.sum(1)).ravel() + tether) - graph
-                colors[low] = spsolve(L[low][:, low], graph[low][:, good] @ colors[good] + tether * prior)
+                colors[low] = spsolve(L[low][:, low], graph[low][:, good] @ colors[good] + tether * prior_v[low])
             else:
                 prior=np.median(colors[good],axis=0)
                 L=diags(np.asarray(graph.sum(1)).ravel()+1.e-6)-graph

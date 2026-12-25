@@ -220,7 +220,7 @@ function artState(){
  const label=resultLabel(item,selected==='base');
  $('.popover [data-export=glb] small').textContent=(item.compare?label:t('메시와 재질'))+' · '+t('텍스처 포함');
  $('.popover [data-export=obj] small').textContent=(item.compare?resultLabel(item,false):t('편집용 메시'))+' · '+t('형상만');
- $('.popover [data-export=rig] small').textContent=comparesShape(item)?label+' · '+t('포즈와 표정 포함'):t('포즈 · 표정 · 스키닝 포함');
+ $('.popover [data-export=rig] small').textContent=comparesShape(item)?label+' · '+t('포즈 · 표정 · 주름 리깅 포함'):t(mode==='face'?'포즈 · 표정 · 주름 리깅 포함':'포즈 · 표정 · 스키닝 포함');
  $('#modelTitle').textContent=t(titles[mode])+' · '+(comparesShape(item)?label:t(item.compare&&selected==='model'?'보정 메시':'메시'));
  $('#dimensions').textContent=t('정점 {0}   ·   삼각형 {1}',fmt(item.stats.vertices),fmt(item.stats.triangles));
  $('#titleplate').title=t(item.stats.note||'');
@@ -565,18 +565,29 @@ all('[data-export]').forEach(b=>b.onclick=safe(async()=>{
  menu(false);const target=item,stamp=token;
  const variant=ext==='glb'&&selected==='base'&&target.compare?'base':ext;
  const rig=ext==='rig',path=rig?rigURL():null;
+ const faceRig=rig&&(target.mode==='face'||target.id==='face');
  const options={method:'POST',body:rig?desk.state():'',headers:rig?{'Content-Type':'application/json'}:{}};
- if(rig)toast('리깅과 블렌드셰이프를 저장하고 있습니다…',3200);
+ if(rig)toast(faceRig?'리깅과 Blender 얼굴 주름 시스템을 저장하고 있습니다…':'리깅과 블렌드셰이프를 저장하고 있습니다…',faceRig?180000:3200);
  const result=await (await req(rig?path+'export':'export/'+target.id+'/'+variant,options)).json();
  if(stamp!==token||displayed()!==target)return;
  if(rig)$('#toast').hidden=true;
  studioDialog('내보내기 완료','<p class="sub" id="signed"></p><div class="code" id="destination"></div><div class="actionRow"><button id="openFolder" class="cancelDim"><i data-i="FolderOpen"></i>폴더 열기</button><button id="ok" class="primary">확인</button></div>');
- $('#signed').textContent=(rig?t('리깅 GLB'):ext.toUpperCase())+' · '+(result.bytes/1048576).toFixed(2)+' MB · '+t(rig?'관절과 블렌드셰이프 포함':ext==='glb'?'재질과 텍스처 포함':'형상만 저장')+(target.compare?' · '+resultLabel(target,rig?path.includes('/base/'):variant==='base'):'');
+ $('#signed').textContent=(rig?t('리깅 GLB'):ext.toUpperCase())+' · '+(result.bytes/1048576).toFixed(2)+' MB · '+t(rig?(result.wrinkleRig?.file?'관절 · 블렌드셰이프 · Blender 주름 리깅 포함':'관절과 블렌드셰이프 포함'):ext==='glb'?'재질과 텍스처 포함':'형상만 저장')+(target.compare?' · '+resultLabel(target,rig?path.includes('/base/'):variant==='base'):'');
  $('#destination').textContent=result.path;
  if(rig&&result.bundle?.file){
   const zip=document.createElement('div');
   zip.textContent='ZIP · '+result.bundle.file;
   $('#destination').append(zip);
+ }
+ if(rig&&result.wrinkleRig?.file){
+  const blend=document.createElement('div');
+  blend.textContent='Blender · '+result.wrinkleRig.path+' ('+(result.wrinkleRig.bytes/1048576).toFixed(1)+' MB)';
+  $('#destination').append(blend);
+  if(result.wrinkleRig.bundle?.file){
+   const wzip=document.createElement('div');
+   wzip.textContent='Wrinkle ZIP · '+result.wrinkleRig.bundle.file;
+   $('#destination').append(wzip);
+  }
  }
  on('openFolder',()=>req(rig?path+'reveal':'reveal/'+target.id+'/'+variant,options));
  on('ok',closeModal);

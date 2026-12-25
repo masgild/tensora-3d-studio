@@ -251,9 +251,24 @@ def build_face_wrinkle_rig(
     return result
 
 
-def build(src, dst, mode, *, wrinkle_out=None, render_validation=False, blender_bin=None):
+def build(
+    src,
+    dst,
+    mode,
+    *,
+    wrinkle_out=None,
+    include_wrinkles=None,
+    render_validation=False,
+    blender_bin=None,
+):
     require(mode in ('face','body'))
     if wrinkle_out is not None:
+        require(mode=='face', 'Wrinkle rig is supported for face mode only')
+        require(include_wrinkles is not False, 'Cannot specify wrinkle_out when include_wrinkles=False')
+        include_wrinkles=True
+    elif include_wrinkles is None:
+        include_wrinkles=(mode=='face')
+    elif include_wrinkles:
         require(mode=='face', 'Wrinkle rig is supported for face mode only')
     src=Path(src)
     dst=Path(dst)
@@ -313,10 +328,15 @@ def build(src, dst, mode, *, wrinkle_out=None, render_validation=False, blender_
                 p['targets']=targets
         pack.doc.setdefault('extras',{})['gnm']=meta
         pack.save(dst)
-    if wrinkle_out is not None:
+    if include_wrinkles:
+        target_wrinkle_out = (
+            Path(wrinkle_out)
+            if wrinkle_out is not None
+            else dst.parent / f"{dst.stem}_wrinkle_rig"
+        )
         return build_face_wrinkle_rig(
             dst,
-            wrinkle_out,
+            target_wrinkle_out,
             blender_bin=blender_bin,
             render_validation=render_validation,
         )
@@ -329,6 +349,11 @@ def _main(argv=None):
     parser.add_argument('dst', type=Path)
     parser.add_argument('mode', choices=('face','body'))
     parser.add_argument('--wrinkle-out', type=Path, default=None)
+    parser.add_argument(
+        '--no-wrinkles',
+        action='store_true',
+        help='Skip building the default Blender 4.3.2 facial wrinkle rig in face mode.',
+    )
     parser.add_argument('--render-validation', action='store_true')
     parser.add_argument('--blender-bin', type=Path, default=None)
     args=parser.parse_args(argv)
@@ -337,6 +362,7 @@ def _main(argv=None):
         args.dst,
         args.mode,
         wrinkle_out=args.wrinkle_out,
+        include_wrinkles=False if args.no_wrinkles else None,
         render_validation=args.render_validation,
         blender_bin=args.blender_bin,
     )

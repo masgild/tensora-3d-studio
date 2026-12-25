@@ -208,3 +208,111 @@ def deliver(key, variant, action, mode, chunks):
         require(pipe.plain_local(glb) and pipe.plain_local(bundle) and file_digest(glb) == digest.digest())
         return dict(file=name, path="exports/" + name, bytes=size,
                     bundle=dict(file=bundle.name, path="exports/" + bundle.name, bytes=bundle.stat().st_size))
+
+
+def _wrinkle_entries(wrinkle_dir: Path) -> list[tuple[str, Path]]:
+    """Collect the reproducible Blender wrinkle rig files to bundle."""
+    entries: list[tuple[str, Path]] = []
+    for rel in (
+        "head_wrinkle_rig.blend",
+        "manifest.json",
+        "drivers/wrinkle_drivers.json",
+        "shape_keys/wrinkle_low_keys.npz",
+    ):
+        path = wrinkle_dir / rel
+        require(path.is_file())
+        entries.append((rel, path))
+    for folder in ("masks", "textures"):
+        sub = wrinkle_dir / folder
+        require(sub.is_dir())
+        for path in sorted(sub.glob("*.png")):
+            require(path.is_file())
+            entries.append((f"{folder}/{path.name}", path))
+    return entries
+
+
+def wrinkle_targets(result: dict) -> tuple[Path, Path]:
+    """Return the expected export paths for a face rig's Blender wrinkle assets."""
+    out = pipe.ROOT / "exports"
+    stem = Path(result["file"]).stem
+    return out / f"{stem}-WrinkleRig.blend", out / f"{stem}-WrinkleRig.zip"
+
+
+def deliver_wrinkle_rig(result: dict, wrinkle_dir: Path | None, action: str) -> dict | None:
+    """Publish or verify the Blender 4.3.2 facial wrinkle rig alongside a face rig export."""
+    out = pipe.ROOT / "exports"
+    if action == "export":
+        out.mkdir(exist_ok=True)
+    require(pipe.plain_local(out, directory=True))
+    blend_dest, wrinkle_zip = wrinkle_targets(result)
+    for dest in (blend_dest, wrinkle_zip):
+        require(dest.parent == out and (not os.path.lexists(dest) or pipe.plain_local(dest)))
+
+    if action == "reveal":
+        if not (blend_dest.exists() and wrinkle_zip.exists()):
+            return None
+        return dict(
+            file=blend_dest.name,
+            path="exports/" + blend_dest.name,
+            bytes=blend_dest.stat().st_size,
+            bundle=dict(
+                file=wrinkle_zip.name,
+                path="exports/" + wrinkle_zip.name,
+                bytes=wrinkle_zip.stat().st_size,
+            ),
+        )
+
+    if blend_dest.exists() and wrinkle_zip.exists():
+        return dict(
+            file=blend_dest.name,
+            path="exports/" + blend_dest.name,
+            bytes=blend_dest.stat().st_size,
+            bundle=dict(
+                file=wrinkle_zip.name,
+                path="exports/" + wrinkle_zip.name,
+                bytes=wrinkle_zip.stat().st_size,
+            ),
+        )
+
+    require(wrinkle_dir is not None)
+    entries = _wrinkle_entries(Path(wrinkle_dir))
+    blend_src = Path(wrinkle_dir) / "head_wrinkle_rig.blend"
+    blend_digest = file_digest(blend_src)
+    blend_size = blend_src.stat().st_size
+    texts = notices("face")
+
+    with tempfile.TemporaryDirectory(prefix=".wrinkle-", dir=out) as folder:
+        tmp_dir = Path(folder)
+        if not blend_dest.exists():
+            staged_blend = tmp_dir / "head_wrinkle_rig.blend"
+            with blend_src.open("rb") as reader, staged_blend.open("xb") as writer:
+                shutil.copyfileobj(reader, writer, 1024**2)
+            require(staged_blend.stat().st_size == blend_size and file_digest(staged_blend) == blend_digest)
+            publish(staged_blend, blend_dest)
+        if not wrinkle_zip.exists():
+            staged_zip = tmp_dir / "wrinkle_rig.zip"
+            with zipfile.ZipFile(staged_zip, "x", compression=zipfile.ZIP_DEFLATED, compresslevel=1) as z:
+                for rel, src_file in entries:
+                    with src_file.open("rb") as source, z.open(rel, "w") as entry:
+                        shutil.copyfileobj(source, entry, 1024**2)
+                for key_name, data in texts.items():
+                    z.writestr(key_name, data)
+            try:
+                with zipfile.ZipFile(staged_zip) as archive:
+                    expected = sorted([rel for rel, _ in entries] + list(texts))
+                    require(sorted(archive.namelist()) == expected)
+            except (zipfile.BadZipFile, RuntimeError, EOFError) as exc:
+                raise pipe.InputError("주름 리깅 ZIP 검증에 실패했습니다.") from exc
+            publish(staged_zip, wrinkle_zip)
+
+    require(pipe.plain_local(blend_dest) and pipe.plain_local(wrinkle_zip))
+    return dict(
+        file=blend_dest.name,
+        path="exports/" + blend_dest.name,
+        bytes=blend_dest.stat().st_size,
+        bundle=dict(
+            file=wrinkle_zip.name,
+            path="exports/" + wrinkle_zip.name,
+            bytes=wrinkle_zip.stat().st_size,
+        ),
+    )

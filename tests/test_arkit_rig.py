@@ -64,8 +64,10 @@ class TestStudioBackwardCompatibility(unittest.TestCase):
         self.assertTrue(MODEL_GLB.is_file(), f"Missing reference asset: {MODEL_GLB}")
         with tempfile.TemporaryDirectory() as tmpdir:
             out_glb = Path(tmpdir) / "face_rig.glb"
-            rig.build(MODEL_GLB, out_glb, "face")
+            res = rig.build(MODEL_GLB, out_glb, "face", include_wrinkles=False)
+            self.assertIsNone(res)
             self.assertTrue(out_glb.is_file())
+            self.assertFalse((Path(tmpdir) / "face_rig_wrinkle_rig").exists())
 
             with out_glb.open("rb") as fp:
                 doc, origin = rig_delivery.read_header(fp)
@@ -96,11 +98,43 @@ class TestStudioBackwardCompatibility(unittest.TestCase):
                 self.assertGreater(len(portable_bytes), 1024)
                 self.assertEqual(portable_bytes[:4], b"glTF")
 
+    def test_rig_build_face_includes_wrinkle_rig_by_default(self):
+        self.assertTrue(MODEL_GLB.is_file(), f"Missing reference asset: {MODEL_GLB}")
+        with tempfile.TemporaryDirectory() as tmpdir:
+            out_glb = Path(tmpdir) / "face_rig.glb"
+            result = rig.build(MODEL_GLB, out_glb, "face")
+            self.assertIsInstance(result, dict)
+            default_dir = Path(tmpdir) / "face_rig_wrinkle_rig"
+            self.assertEqual(Path(result["out_dir"]), default_dir)
+            self.assertTrue((default_dir / "head_wrinkle_rig.blend").is_file())
+            self.assertTrue((default_dir / "manifest.json").is_file())
+            self.assertTrue((default_dir / "drivers" / "wrinkle_drivers.json").is_file())
+            self.assertTrue((default_dir / "shape_keys" / "wrinkle_low_keys.npz").is_file())
+
+            fake_result = {"file": "GNM-Face-Rig-test0000-model-deadbeef0000.glb"}
+            blend_dest, wrinkle_zip = rig_delivery.wrinkle_targets(fake_result)
+            try:
+                self.assertIsNone(rig_delivery.deliver_wrinkle_rig(fake_result, None, "reveal"))
+                exported = rig_delivery.deliver_wrinkle_rig(fake_result, default_dir, "export")
+                self.assertIsNotNone(exported)
+                self.assertTrue(blend_dest.is_file())
+                self.assertTrue(wrinkle_zip.is_file())
+                revealed = rig_delivery.deliver_wrinkle_rig(fake_result, None, "reveal")
+                self.assertEqual(revealed["file"], exported["file"])
+                self.assertEqual(revealed["bundle"]["file"], exported["bundle"]["file"])
+            finally:
+                blend_dest.unlink(missing_ok=True)
+                wrinkle_zip.unlink(missing_ok=True)
+
     def test_body_mode_rejects_wrinkle_out(self):
         with tempfile.TemporaryDirectory() as tmpdir:
             dst = Path(tmpdir) / "body_rig.glb"
             with self.assertRaises(ValueError):
                 rig.build(MODEL_GLB, dst, "body", wrinkle_out=Path(tmpdir) / "wrinkle_out")
+            with self.assertRaises(ValueError):
+                rig.build(MODEL_GLB, dst, "body", include_wrinkles=True)
+            with self.assertRaises(ValueError):
+                rig.build(MODEL_GLB, dst, "face", wrinkle_out=Path(tmpdir) / "wrinkle_out", include_wrinkles=False)
 
 
 class TestArkitRig(unittest.TestCase):
