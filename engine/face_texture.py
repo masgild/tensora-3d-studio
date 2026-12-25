@@ -171,12 +171,12 @@ def packed_glb(vertices, faces, uv, groups, normals, skin, eyes, cornea, texture
         mesh = trimesh.Trimesh(vertices=vertices[idx], faces=inv.reshape(-1, 3),
                                vertex_normals=normals[idx], process=False)
         if name == "Corneal surface":
-            coat = PBRMaterial(name="Clear cornea", baseColorFactor=[255, 255, 255, 1],
+            coat = PBRMaterial(name="Clear cornea", baseColorFactor=[255, 255, 255, 3],
                                metallicFactor=0., roughnessFactor=.015, alphaMode="BLEND", doubleSided=False)
             mesh.visual = TextureVisuals(material=coat)
         elif projection is not None:
             patch, coords = projection
-            rough = .06 if name == "Eyes" else .78
+            rough = .95 if name == "Eyes" else .78
             inner = PBRMaterial(name=name, baseColorTexture=patch, metallicFactor=0., roughnessFactor=rough)
             mesh.visual = TextureVisuals(uv=coords[idx], material=inner)
         else:
@@ -184,4 +184,32 @@ def packed_glb(vertices, faces, uv, groups, normals, skin, eyes, cornea, texture
         scene.add_geometry(mesh, geom_name=name, node_name=name)
     if sum(len(mesh.faces) for mesh in scene.geometry.values()) != len(faces):
         raise ValueError("GNM triangle count mismatch")
-    return scene.export(file_type="glb", include_normals=True)
+    glb = scene.export(file_type="glb", include_normals=True)
+    return _apply_eye_specular(glb)
+
+
+def _apply_eye_specular(glb: bytes) -> bytes:
+    """Attach KHR_materials_specular so matte iris stroma has zero milky Fresnel haze."""
+    import struct
+    jlen = struct.unpack_from("<I", glb, 12)[0]
+    meta = json.loads(glb[20:20 + jlen])
+    bin_chunk = glb[20 + jlen:]
+    changed = False
+    for mat in meta.get("materials", ()):
+        if mat.get("name") == "Eyes":
+            mat.setdefault("extensions", {})["KHR_materials_specular"] = {"specularFactor": 0.0}
+            changed = True
+        elif mat.get("name") == "Clear cornea":
+            mat.setdefault("extensions", {})["KHR_materials_specular"] = {"specularFactor": 0.35}
+            changed = True
+    if not changed:
+        return glb
+    used = meta.setdefault("extensionsUsed", [])
+    if "KHR_materials_specular" not in used:
+        used.append("KHR_materials_specular")
+    jbytes = json.dumps(meta, separators=(",", ":")).encode("utf-8")
+    pad = (-len(jbytes)) % 4
+    if pad:
+        jbytes += b" " * pad
+    total = 12 + 8 + len(jbytes) + len(bin_chunk)
+    return struct.pack("<III", 0x46546C67, 2, total) + struct.pack("<II", len(jbytes), 0x4E4F534A) + jbytes + bin_chunk

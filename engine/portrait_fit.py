@@ -283,10 +283,10 @@ def _huber_weights(residuals, delta):
 def _eyelash_mask(levels_s, proj_s, groups, scale_s):
     """Return weight in [0, 1] that zeroes out ONLY the protruding eyelash band on anterior profile."""
     sock_y = proj_s[groups["eye_sockets"], 1]
-    lash_lo = float(sock_y.min()) - 2.4 * scale_s  # preserves concave nasion/radix right above lashes
-    lash_hi = float(sock_y.max()) + 0.8 * scale_s  # preserves nasal bridge right below lashes
-    above = _ramp(levels_s, lash_lo, lash_lo - 1.8 * scale_s)
-    below = _ramp(levels_s, lash_hi, lash_hi + 1.8 * scale_s)
+    lash_lo = float(sock_y.min()) - 1.6 * scale_s  # preserves concave nasion/radix right above lashes
+    lash_hi = float(sock_y.max()) + 0.4 * scale_s  # preserves upper nasal bridge right below lashes
+    above = _ramp(levels_s, lash_lo, lash_lo - 1.5 * scale_s)
+    below = _ramp(levels_s, lash_hi, lash_hi + 1.5 * scale_s)
     return np.maximum(above, below)
 
 
@@ -635,8 +635,8 @@ def solve_standalone_head(head):
         & (np.abs(tx) < 24.0)
     )
     stiff[mid_feat] = 1.45
-    low_neck_w = _ramp(ty, 160.0, 120.0) * skin_no_ear
-    stiff = stiff * (1.0 - low_neck_w) + 2.4 * low_neck_w
+    low_neck_w = _ramp(ty, 162.0, 120.0) * skin_no_ear
+    stiff = stiff * (1.0 - low_neck_w) + 1.45 * low_neck_w
     reg_full = (L_norm.T @ diags(stiff) @ L_norm + 0.10 * L).tocsr()
     live = np.flatnonzero(surface)
     reg_live = reg_full[live][:, live]
@@ -714,7 +714,7 @@ def solve_standalone_head(head):
                 y_frac_2 = (lvl_sub[rows_hit] - top_f) / head_h_f
                 # Fade horizontal X pulls softly near the flat top of the skull dome (avoids faceted apex!)
                 dome_fade = _ramp(y_frac_2, 0.02, 0.085)
-                neck_boost = np.where(y_frac_2 >= 1.00, 3.6, 1.0)
+                neck_boost = np.where(y_frac_2 >= 1.00, 4.8, 1.0)
                 w_e = wt_base * dome_fade * neck_boost * hub * gate
                 wa, wb = w_e * (1.0 - alpha), w_e * alpha
                 np.add.at(pin[0], ai, wa)
@@ -888,25 +888,6 @@ def solve_standalone_head(head):
                             np.add.at(pin[1], a_ids, w_ay)
                             np.add.at(rhs[1], a_ids, w_ay * dyz_a[:, 0])
 
-                # 2) Superior cranial dome sagittal arc (smooth 2D normal pull across top of skull!)
-                dome_ids = np.flatnonzero(skin_no_ear & (np.abs(tx) < 8.0) & (ty > 335.0))
-                if len(dome_ids) >= 8:
-                    dome_c = side_contour_pts[side_contour_pts[:, 1] <= s_top + 0.32 * head_h_s]
-                    if len(dome_c) >= 20:
-                        p_dm = proj_s[dome_ids]
-                        d_dm, near_dm = cKDTree(dome_c).query(p_dm)
-                        d_dm_mm = d_dm / scale_s
-                        ok_d = d_dm_mm < 12.0
-                        if ok_d.any():
-                            err_d2 = dome_c[near_dm[ok_d]] - p_dm[ok_d]
-                            dyz_d = np.clip(err_d2 @ pinv_yz_c, -4.5, 4.5)
-                            w_d = 2.6 * _huber_weights(d_dm_mm[ok_d], 3.5)
-                            d_ids = dome_ids[ok_d]
-                            np.add.at(pin[1], d_ids, w_d)
-                            np.add.at(rhs[1], d_ids, w_d * dyz_d[:, 0])
-                            np.add.at(pin[2], d_ids, w_d)
-                            np.add.at(rhs[2], d_ids, w_d * dyz_d[:, 1])
-
             # Smooth side crown apex Y alignment (spherical dome, zero flat ring)
             top_sv_y = float(v_cur[skin_no_ear, 1].max())
             crown_sw = _ramp(v_cur[:, 1], top_sv_y - 38.0, top_sv_y) * skin_no_ear
@@ -972,7 +953,15 @@ def solve_standalone_head(head):
             avg_d = (adj @ v_cur) / deg[:, None]
             v_cur += (0.42 * dome_pol)[:, None] * (avg_d - v_cur)
             avg_d = (adj @ v_cur) / deg[:, None]
-            v_cur -= (0.43 * dome_pol)[:, None] * (avg_d - v_cur)
+            v_cur -= (0.44 * dome_pol)[:, None] * (avg_d - v_cur)
+        # Re-anchor crown apex Y smoothly after Taubin so crown height stays dead-on the photo!
+        if front_sil is not None and front_cam is not None:
+            proj_c = _project_front(v_cur, *front_cam)
+            dy_apex = float((proj_c[skin_no_ear, 1].min() - front_sil[2]) / front_cam[0])
+            if abs(dy_apex) < 8.0:
+                top_y_c = float(v_cur[skin_no_ear, 1].max())
+                apex_w = _ramp(v_cur[:, 1], top_y_c - 42.0, top_y_c) * skin_no_ear
+                v_cur[:, 1] += apex_w * dy_apex
 
     # Restore multi-scale crisp canonical ear cartilage relief (helix, antihelix, tragus, concha)
     # that thin-plate smoothing may have softened during macro ear-rim alignment!
@@ -987,7 +976,7 @@ def solve_standalone_head(head):
         cur_detail = v_cur[ear_m] - c_sm[ear_m]
         # Fade relief restoration cleanly to 0 at the ear attachment boundary
         ear_interior = _ramp(np.abs(tx[ear_m]), 68.0, 76.0)
-        v_cur[ear_m] += (1.15 * ear_interior)[:, None] * (ref_detail - cur_detail)
+        v_cur[ear_m] += (1.28 * ear_interior)[:, None] * (ref_detail - cur_detail)
 
     # Gentle local Laplacian polish on interior lateral neck/upper SCM/submental skin (preserves X silhouette)
     lat_neck = skin_no_ear & (ty > 105.0) & (ty < 225.0) & (np.abs(tx) > 22.0) & (tz < 72.0)
