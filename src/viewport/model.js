@@ -40,7 +40,7 @@ export async function decode(buffer,mode,anisotropy=1,reference=null) {
   const items=[];
   scene.traverse(o=>{if(o.isMesh) items.push(describe(o))});
   const body=mode==='body', root=new T.Group(), rotation=new T.Matrix3();
-  const model={root,items,rotation,body};
+  const model={root,items,rotation,body,eyeMeta:json.extras?.eyeRefinement||null};
   try {
     const box=new T.Box3().setFromObject(scene,true), size=box.getSize(new T.Vector3());
     if (!items.length || !Number.isFinite(size.y) || size.y<=0) throw Error('Model has no surface');
@@ -55,7 +55,7 @@ export async function decode(buffer,mode,anisotropy=1,reference=null) {
     scene.position.sub(model.frame.center);
     root.scale.setScalar(1/model.frame.height);
     root.updateMatrixWorld(true);
-    bakeAmbient(items.filter(i=>!i.cornea),body);
+    bakeAmbient(items.filter(i=>!i.cornea&&!i.tear&&!i.eyelash),body);
     for(const item of items) {
       prepare(item,rotation,anisotropy);
       display(item,'clay');

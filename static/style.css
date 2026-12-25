@@ -80,12 +80,19 @@ dialog{border:0;border-radius:19px;padding:0;background:var(--paper);width:min(5
 #workTabs button:not(:disabled):hover{color:var(--hi)}
 #workTabs i svg{width:16px;height:16px}
 aside.editing>.fields,aside.editing>.execute{display:none!important}
-#rigPane{overflow:auto;scrollbar-width:thin;flex:1;min-height:0;padding:22px 24px 26px}
-#rigPane h1{font-size:18px}
-#rigPane p{font-size:12px;line-height:1.62;color:var(--sub);margin:8px 0 13px;word-break:keep-all}
-#rigPane .rigHead{border-top:1px solid var(--line);padding-top:19px;margin:19px 0 13px}
-#rigPane small{font-size:11px;color:var(--sub);font-variant-numeric:tabular-nums}
-#rigPane h2{font-size:14px;font-weight:690;margin:0}
+#rigPane,#eyePane{overflow:auto;scrollbar-width:thin;flex:1;min-height:0;padding:22px 24px 26px}
+#rigPane h1,#eyePane h1{font-size:18px}
+#rigPane p,#eyePane p{font-size:12px;line-height:1.62;color:var(--sub);margin:8px 0 13px;word-break:keep-all}
+#rigPane .rigHead,#eyePane .rigHead{border-top:1px solid var(--line);padding-top:19px;margin:19px 0 13px}
+#rigPane small,#eyePane small{font-size:11px;color:var(--sub);font-variant-numeric:tabular-nums}
+#rigPane h2,#eyePane h2{font-size:14px;font-weight:690;margin:0}
+#eyePane input{accent-color:var(--hi);min-width:0}
+#eyePane input[type=checkbox]{margin:0}
+#eyePane .checks{margin-top:8px;gap:14px;color:var(--sub)}
+#eyePane input[type=range]{flex:1;margin:0;cursor:ew-resize}
+#eyePane output{font-size:12px;min-width:44px;text-align:right;font-variant-numeric:tabular-nums;color:var(--sub)}
+#eyePane .rigAmount{margin:6px 0}
+#eyePane .rigAmount label{font-size:12px;min-width:74px;color:var(--sub)}
 .rigRow,.rotations label,.rigAmount,.checks label{display:flex;align-items:center;gap:8px;font-size:12px}
 #rigPane select,#rigSearch,.rigRow button,.rigAmount button{background:var(--sand);color:var(--fg);font:inherit;font-size:13px;border:1px solid var(--line);border-radius:9px;height:37px;padding:0 10px;min-width:0}
 #rigPane select{flex:1;max-width:100%;background:#fff}

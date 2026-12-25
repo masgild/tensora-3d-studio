@@ -1,6 +1,7 @@
 import {readPhotoZip} from './photo-zip.js';
 import {installGuide} from './photo-guide.js';
 import {rigDesk} from './rig-ui.js';
+import {eyeDesk} from './eye-ui.js';
 import {assign,assignPortrait,dirs,faceDirs,drawSet,drawPortrait} from './combined.js';
 import {installReview} from './inspector.js';
 import {R} from './review-text.js';
@@ -228,7 +229,7 @@ function artState(){
 }
 function resetView(){viewer?.home();activate('[data-view]','view','three')}
 function clearResult(){
- ++token;item=null;selected='model';desk.close();artState();note('');
+ ++token;item=null;selected='model';desk.close();eyes?.close();artState();note('');
 }
 function dirty(){
  legacyFace=false;clearResult();inputs();
@@ -253,7 +254,7 @@ async function show(record,which='model',preserve=false){
   if((record.combined||record.portrait)&&!preserve){look='texture';activate('[data-look]','look',look)}
   viewer.setMode(look);
   item=record;selected=which;artState();if(!preserve)inputs();
-  desk.enable(!busy);if(!preserve)activate('[data-view]','view','three');note('');
+  desk.enable(!busy);eyes?.enable(!busy);if(!preserve)eyes?.sync();if(!preserve)activate('[data-view]','view','three');note('');
   return true;
  }catch(e){
   if(valid()){clearResult();note(e.message||'3D 모델을 열 수 없습니다. 결과 파일을 확인해 주세요.')}
@@ -425,7 +426,7 @@ on('dismiss',closeModal);
 $('#modal').onclose=()=>{if($('#modal').open)return;clearURLs(modalUrls);$('#dialogBody').replaceChildren()};
 $('#modal').onclick=e=>{if(e.target===$('#modal')){const b=e.target.getBoundingClientRect();if(e.clientX<b.x||e.clientX>b.right||e.clientY<b.y||e.clientY>b.bottom)closeModal()}};
 function waiting(on){
- desk.enable(!on&&!!displayed());syncActions();
+ desk.enable(!on&&!!displayed());eyes?.enable(!on&&!!displayed());syncActions();
  $('#progress').hidden=$('#cancel').hidden=!on;$('#create').hidden=on;$('#modelTag').hidden=on;
  $('#cancel').disabled=false;$('#cancel').textContent=t(cancelLabel='생성 취소');inputs()
 }
@@ -557,7 +558,21 @@ document.addEventListener('click',e=>{if(!e.target.closest('#save,#downloads'))m
 document.addEventListener('keydown',e=>{if(document.querySelector('dialog[open]'))return;if(e.key==='Escape'){if(!$('#shadowPanel').hidden){shadowPanel(false);$('#shadowOptions').focus();return}if(!$('#downloads').hidden)menu(false);else if(focused)$('#expand').click()}if(!e.target.matches('input,textarea,select')&&e.key.toLowerCase()==='f'&&!e.ctrlKey&&!e.metaKey)resetView()});
 const desk=rigDesk({req,viewport,safe,onChange:()=>{++token;syncActions()},onFailure:clearResult});
 const rigURL=()=>'rig/'+item.id+'/'+selected+'/';
-on('rigToggle',()=>{if(displayed())return desk.open(rigURL())});
+const eyes=eyeDesk({
+ req,viewport,safe,toast,
+ currentItem:()=>displayed(),
+ reloadModel:(rec,which,preserve)=>show(rec,which,preserve),
+ openRigForEye:async(blink,squint)=>{
+  if(!displayed())return;
+  if(!desk.attached){await desk.open(rigURL());$('#rigPane').hidden=true;$('#eyePane').hidden=false;document.querySelector('aside').classList.add('editing');}
+  if(blink>0.01){$('#rigPreset').value='blink';$('#rigStrength').value=String(Math.round(blink*100));$('#rigStrength').dispatchEvent(new Event('input'));}
+  else if(squint>0.01){$('#rigPreset').value='squint';$('#rigStrength').value=String(Math.round(squint*100));$('#rigStrength').dispatchEvent(new Event('input'));}
+  else{$('#rigPreset').value='neutral';$('#rigPreset').dispatchEvent(new Event('change'));}
+ },
+ onPanelChange:open=>{if(open){if(desk.attached){$('#rigPane').hidden=true;}}}
+});
+on('rigToggle',()=>{if(displayed()){eyes.close();return desk.open(rigURL())}});
+$('#meshTab').addEventListener('click',()=>{eyes.close()});
 on('rigSave',()=>{if(desk.attached&&canExport('rig'))$('[data-export=rig]').click()});
 all('[data-export]').forEach(b=>b.onclick=safe(async()=>{
  const ext=b.dataset.export;

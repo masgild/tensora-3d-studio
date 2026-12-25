@@ -32,7 +32,38 @@
 </header>
 <main>
 <aside>
-<div id="workTabs"><button id="meshTab" aria-pressed="true"><i data-i="Box"></i>메시 생성</button><button id="rigToggle" aria-pressed="false" disabled><i data-i="PersonStanding"></i><span id="rigTabLabel">부위 · 리깅</span></button></div>
+<div id="workTabs"><button id="meshTab" aria-pressed="true"><i data-i="Box"></i>메시 생성</button><button id="rigToggle" aria-pressed="false" disabled><i data-i="PersonStanding"></i><span id="rigTabLabel">부위 · 리깅</span></button><button id="eyeToggle" aria-pressed="false" disabled><i data-i="Eye"></i><span>눈 정밀 보정</span></button></div>
+<section id="eyePane" hidden>
+ <div class="between"><h1>Eye Refinement</h1><button class="quiet" id="eyeRevert" hidden>Revert</button></div>
+ <p id="eyeStatus" class="sub">Optional post-GNM ocular geometry, iris/sclera, pupil, lashes &amp; cornea refinement.</p>
+ <div class="rigRow"><button class="primary" id="eyeApply">Apply Eye Refinement</button><button class="quiet" id="eyeCompareBtn" hidden>Compare Before</button></div>
+ <div class="between rigHead"><h2>Pupil &amp; Illumination</h2><label><input type="checkbox" id="eyeAutoPupil">Auto</label></div>
+ <div class="rigRow checks"><label><input type="checkbox" id="eyePupilLock" checked>Link L/R</label></div>
+ <div class="rigAmount"><label for="eyePupilL">Left Pupil</label><input type="range" id="eyePupilL" min="2.0" max="8.0" step="0.1" value="3.6"><output id="eyePupilLOut">3.6 mm</output></div>
+ <div class="rigAmount"><label for="eyePupilR">Right Pupil</label><input type="range" id="eyePupilR" min="2.0" max="8.0" step="0.1" value="3.6"><output id="eyePupilROut">3.6 mm</output></div>
+ <div class="rigAmount"><label for="eyeIllum">Scene Light</label><input type="range" id="eyeIllum" min="0" max="100" step="1" value="50"><output id="eyeIllumOut">50%</output></div>
+ <div class="between rigHead"><h2>Iris &amp; Sclera</h2></div>
+ <div class="rigAmount"><label for="eyeIrisDetail">Iris Detail</label><input type="range" id="eyeIrisDetail" min="30" max="150" step="1" value="100"><output id="eyeIrisDetailOut">100%</output></div>
+ <div class="rigAmount"><label for="eyeIrisHue">Iris Hue</label><input type="range" id="eyeIrisHue" min="-180" max="180" step="1" value="0"><output id="eyeIrisHueOut">0°</output></div>
+ <div class="rigAmount"><label for="eyeIrisSat">Iris Sat</label><input type="range" id="eyeIrisSat" min="30" max="170" step="1" value="100"><output id="eyeIrisSatOut">100%</output></div>
+ <div class="rigAmount"><label for="eyeScleraVasc">Vessels</label><input type="range" id="eyeScleraVasc" min="0" max="100" step="1" value="72"><output id="eyeScleraVascOut">72%</output></div>
+ <div class="rigAmount"><label for="eyeScleraRed">Redness</label><input type="range" id="eyeScleraRed" min="0" max="100" step="1" value="35"><output id="eyeScleraRedOut">35%</output></div>
+ <div class="between rigHead"><h2>Cornea &amp; Lighting</h2></div>
+ <div class="rigAmount"><label for="eyeCorneaRefl">Reflection</label><input type="range" id="eyeCorneaRefl" min="0" max="150" step="1" value="100"><output id="eyeCorneaReflOut">100%</output></div>
+ <div class="rigAmount"><label for="eyeCorneaRefr">Refraction</label><input type="range" id="eyeCorneaRefr" min="0" max="140" step="1" value="100"><output id="eyeCorneaRefrOut">100%</output></div>
+ <div class="rigAmount"><label for="eyeLightAz">Light Angle</label><input type="range" id="eyeLightAz" min="-120" max="120" step="1" value="-44"><output id="eyeLightAzOut">-44°</output></div>
+ <div class="between rigHead"><h2>Gaze &amp; Eyelids</h2></div>
+ <div class="rigRow checks"><label><input type="checkbox" id="eyeBinocular" checked>Convergence</label><label><input type="checkbox" id="eyeLiveSaccades">Live Saccades</label></div>
+ <div class="rigAmount"><label for="eyeGazeYaw">Gaze H</label><input type="range" id="eyeGazeYaw" min="-32" max="32" step="1" value="0"><output id="eyeGazeYawOut">0°</output></div>
+ <div class="rigAmount"><label for="eyeGazePitch">Gaze V</label><input type="range" id="eyeGazePitch" min="-22" max="22" step="1" value="0"><output id="eyeGazePitchOut">0°</output></div>
+ <div class="rigAmount"><label for="eyeFocusDist">Fixation</label><input type="range" id="eyeFocusDist" min="0.25" max="4.0" step="0.05" value="2.5"><output id="eyeFocusDistOut">2.50 m</output></div>
+ <div class="rigAmount"><label for="eyeBlink">Blink</label><input type="range" id="eyeBlink" min="0" max="100" step="1" value="0"><output id="eyeBlinkOut">0%</output></div>
+ <div class="rigAmount"><label for="eyeSquint">Squint</label><input type="range" id="eyeSquint" min="0" max="100" step="1" value="0"><output id="eyeSquintOut">0%</output></div>
+ <div class="between rigHead"><h2>Contact &amp; Cleanup</h2></div>
+ <div class="rigAmount"><label for="eyeLidContact">Lid Contact</label><input type="range" id="eyeLidContact" min="0" max="100" step="1" value="85"><output id="eyeLidContactOut">85%</output></div>
+ <div class="rigAmount"><label for="eyeTexCleanup">Skin Clean</label><input type="range" id="eyeTexCleanup" min="0" max="100" step="1" value="85"><output id="eyeTexCleanupOut">85%</output></div>
+ <div class="rigRow checks"><label><input type="checkbox" id="eyeLashes" checked>3D Eyelashes</label><label><input type="checkbox" id="eyeMeniscus" checked>Tear Meniscus</label></div>
+</section>
 <section id="rigPane" hidden>
  <div class="between"><h1>부위 선택</h1><button class="quiet" id="rigReset"><i data-i="RotateCcw"></i>전체 초기화</button></div>
  <p>모델을 클릭하거나 목록에서 선택하세요.</p>

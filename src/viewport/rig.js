@@ -23,13 +23,15 @@ export function attachRig(model,data,camera,canvas,schedule,onPick,frame){
  model.items.forEach(({mesh},i)=>{
   const g=mesh.geometry,p=prims[i],a=p.attributes,key=a.POSITION;
   if(!packs.has(key)){
-   const ids=block(m.maps[key],Uint16Array);
+   const mapBv=m.maps[key];
+   const vcount=g.attributes.position.count;
+   const ids=mapBv!=null?block(mapBv,Uint16Array):null;
    const slots=[0,1].filter(k=>a['JOINTS_'+k]!=null).map(k=>[attr(a['JOINTS_'+k],Uint8Array),attr(a['WEIGHTS_'+k])]);
    packs.set(key,{ids,slots,base:g.attributes.position.array.slice(),norm:g.attributes.normal.array.slice(),targets:p.targets,
-    color:new T.BufferAttribute(new Float32Array(ids.length),1),geoms:new Set()});
+    color:new T.BufferAttribute(new Float32Array(vcount),1),geoms:new Set()});
   }
   const pack=packs.get(key);
-  if(pack.ids.length!==g.attributes.position.count)throw Error('정점 순서가 일치하지 않습니다.');
+  if(pack.ids&&pack.ids.length!==g.attributes.position.count)throw Error('정점 순서가 일치하지 않습니다.');
   pack.geoms.add(g);items.push({mesh,g,pack,index:g.index});
  });
  for(const {g,pack} of items)g.setAttribute('rigHighlight',pack.color);
@@ -43,7 +45,8 @@ export function attachRig(model,data,camera,canvas,schedule,onPick,frame){
  function solve(){
   const local=angles.map(v=>new T.Quaternion().setFromEuler(new T.Euler(...v.map(T.MathUtils.degToRad))));
   const bind=baseBind.map(v=>v.clone()),direction=block(m.fittedJointIdentity);
-  for(let j=m.expressionCount;j<weights.length;j++)if(weights[j]){
+  const idEnd=m.pupilTargetStart??weights.length;
+  for(let j=m.expressionCount;j<idEnd;j++)if(weights[j]){
    for(let i=0;i<count;i++){
     const k=((j-m.expressionCount)*count+i)*3;
     bind[i].addScaledVector(new T.Vector3().fromArray(direction,k),weights[j]);
@@ -107,6 +110,7 @@ export function attachRig(model,data,camera,canvas,schedule,onPick,frame){
  function select(key='',only=false){
   selected=key;solo=only&&!!key;bones(displayBones);
   for(const p of packs.values()){
+   if(!p.ids){p.color.array.fill(0);p.color.needsUpdate=true;continue}
    for(let j=0;j<p.ids.length;j++)p.color.array[j]=key&&has(key,p.ids[j])?1:0;
    p.color.needsUpdate=true;
   }
@@ -124,6 +128,7 @@ export function attachRig(model,data,camera,canvas,schedule,onPick,frame){
  function focus(){
   const box=new T.Box3(),point=new T.Vector3();
   for(const p of packs.values()){
+   if(!p.ids)continue;
    const a=p.geoms.values().next().value.attributes.position;
    for(let i=0;i<p.ids.length;i++)if(!selected||has(selected,p.ids[i]))box.expandByPoint(point.fromBufferAttribute(a,i));
   }
@@ -138,7 +143,7 @@ export function attachRig(model,data,camera,canvas,schedule,onPick,frame){
   if(!start||!e.isPrimary)return;start=null;
   const r=canvas.getBoundingClientRect(),cast=new T.Raycaster();
   cast.setFromCamera({x:2*(e.clientX-r.left)/r.width-1,y:1-2*(e.clientY-r.top)/r.height},camera);
-  const hit=cast.intersectObjects(items.map(t=>t.mesh).filter(x=>x.visible),false)[0];
+  const hit=cast.intersectObjects(items.filter(t=>t.pack.ids).map(t=>t.mesh).filter(x=>x.visible),false)[0];
   if(!hit)return;
   const idx=items.find(t=>t.mesh===hit.object).pack.ids[hit.face.a],joint=dom[idx];
   const key=['left_eye','right_eye','upper_lip','lower_lip','tongue','teeth','ears','nose_region','chin_region','mouth','head'].find(k=>has(k,idx))||
@@ -146,7 +151,8 @@ export function attachRig(model,data,camera,canvas,schedule,onPick,frame){
   onPick(key,joint);
  });
  solve();
- return {parts,names,joints:joints.slice(0,count).map(x=>x.name),jointCount:joints.length,exprCount:m.expressionCount,angles,weights,select,focus,bones,deform,
+ return {parts,names,joints:joints.slice(0,count).map(x=>x.name),jointCount:joints.length,exprCount:m.expressionCount,
+  pupilStart:m.pupilTargetStart??-1,pupilNames:m.pupilTargetNames??[],angles,weights,select,focus,bones,deform,
   state:()=>({rotation,translation,weights}),dispose(){
    abort.abort();select();
    for(const p of packs.values())for(const g of p.geoms){

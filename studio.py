@@ -308,6 +308,52 @@ class Handler(BaseHTTPRequestHandler):
                 if len(data)!=n:return self.error(400)
                 import rig_service
                 return rig_service.package(self,rig[1],rig[2],rig[3],data)
+            eye_ep=re.fullmatch(r'/api/eye/([a-f0-9]{32})/(refine|revert|config)',u)
+            if eye_ep:
+                if n>32768:return self.error(413)
+                if n and self.headers.get_content_type()!='application/json':return self.error(415)
+                raw_body=self.rfile.read(n) if n else b''
+                if len(raw_body)!=n:return self.error(400)
+                try:
+                    payload=json.loads(raw_body.decode('utf-8')) if raw_body else {}
+                    if not isinstance(payload,dict):return self.error(400)
+                except (ValueError,RecursionError):return self.error(400)
+                jid,action=eye_ep[1],eye_ep[2]
+                with pipe.LOCK:
+                    rec=pipe.records.get(jid)
+                    if not rec or rec.get('status')!='done' or rec.get('mode')!='face':
+                        return self.error(404,'얼굴 메시 작업이 완료된 후 눈 정밀 보정을 사용할 수 있습니다.')
+                    if pipe.active:return self.error(409,'다른 메시 생성 작업이 진행 중입니다.')
+                job_dir=pipe.JOBS/jid
+                if not pipe._local(job_dir,directory=True):return self.error(404)
+                from engine import eye_pipeline
+                if action=='config':
+                    cfg=eye_pipeline.EyeRefinementConfig.from_dict(payload)
+                    (job_dir/'eye-config.json').write_text(json.dumps(cfg.to_dict(),indent=2),encoding='utf-8')
+                    with pipe.LOCK:
+                        if jid in pipe.records:
+                            pipe.records[jid]['eyeConfig']=cfg.to_dict()
+                            pipe.persist(pipe.records[jid])
+                    return self.reply(200,{'ok':True,'config':cfg.to_dict()})
+                if not s.slots.acquire(blocking=False):return self.error(429)
+                try:
+                    if action=='revert':
+                        res=eye_pipeline.revert_job_eyes(job_dir)
+                        with pipe.LOCK:
+                            if jid in pipe.records:
+                                pipe.records[jid]['eyeRefined']=False
+                                pipe.records[jid]['eyeReport']=None
+                                pipe.persist(pipe.records[jid])
+                        return self.reply(200,res)
+                    rep=eye_pipeline.refine_job_eyes(job_dir,payload)
+                    with pipe.LOCK:
+                        if jid in pipe.records:
+                            pipe.records[jid]['eyeRefined']=True
+                            pipe.records[jid]['eyeConfig']=rep['config']
+                            pipe.records[jid]['eyeReport']=rep
+                            pipe.persist(pipe.records[jid])
+                    return self.reply(200,rep)
+                finally:s.slots.release()
             cancel=re.fullmatch(r'/api/jobs/([a-f0-9]{32})/cancel',u)
             if cancel and not n:
                 pipe.cancel(cancel[1]);return self.reply(200,{'ok':True})
@@ -343,11 +389,21 @@ class Handler(BaseHTTPRequestHandler):
             source=BASE/'presets'/'expressions.json'
             if not pipe.plain_local(source) or source.stat().st_size>131072:return self.error(404)
             return self.reply(200,source.read_bytes())
+        eye_get=re.fullmatch(r'/api/eye/([a-f0-9]{32})/state',u)
+        if eye_get:
+            jid=eye_get[1]
+            with pipe.LOCK:rec=pipe.records.get(jid)
+            if not rec or rec.get('status')!='done':return self.error(404)
+            job_dir=pipe.JOBS/jid
+            cfg_p=job_dir/'eye-config.json';rep_p=job_dir/'eye-report.json';bef_p=job_dir/'eye-before.glb'
+            cfg=json.loads(cfg_p.read_text('utf-8')) if pipe._local(cfg_p) else None
+            rep=json.loads(rep_p.read_text('utf-8')) if pipe._local(rep_p) else None
+            return self.reply(200,{'applied':bool(rep and rep.get('applied')),'hasBefore':pipe._local(bef_p),'config':cfg,'report':rep})
         one=re.fullmatch(r'/api/jobs/([a-f0-9]{32})',u)
         if one:
             with pipe.LOCK:r=pipe.records.get(one[1],{}).copy()
             return self.reply(200,r) if r else self.error(404)
-        f=re.fullmatch(r'/api/file/(face|body|[a-f0-9]{32})/(front\.png|side\.png|view[1-7]\.png|head[0246]\.png|base\.glb|model\.glb|model\.obj)',u)
+        f=re.fullmatch(r'/api/file/(face|body|[a-f0-9]{32})/(front\.png|side\.png|view[1-7]\.png|head[0246]\.png|base\.glb|eye-before\.glb|model\.glb|model\.obj)',u)
         if f:return self.file(pipe.file_for(f[1],f[2]))
         if re.fullmatch(r'/static/(?:[A-Za-z0-9_-]+/)*[A-Za-z0-9_.-]+\.(?:js|css|svg|woff2|jpg|png|ico)',u):
             item=BASE/u[1:]

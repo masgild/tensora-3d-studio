@@ -2,6 +2,7 @@ import * as T from 'three';
 import {attachRig} from './rig.js';
 import {decode,release,framing,angles} from './model.js';
 import {display} from './finish.js';
+import {PupilDynamics,GazeBehavior,solveBinocularGaze} from './eyes.js';
 
 const limit = (v,a,b)=>Math.min(b,Math.max(a,v));
 const angleDistance = d=>Math.atan2(Math.sin(d),Math.cos(d));
@@ -39,6 +40,98 @@ export function createViewport(container,{onChange=()=>{},onError=()=>{}}={}){
   let model=null,mode='clay',spin=false,travel=null,disposed=false,lost=false,generation=0;
   let yaw=0,pitch=0,magnify=1,moveX=0,moveY=0,width=0,height=0;
   let raf=0,previous=0,inFrame=true;
+  const pupilSim=new PupilDynamics();
+  const gazeSim=new GazeBehavior();
+  const eyeState={
+    autoPupil:false,
+    pupilLeftMm:3.6,
+    pupilRightMm:3.6,
+    illumination:0.5,
+    arousal:0.0,
+    corneaReflect:1.0,
+    corneaRefract:1.0,
+    corneaIOR:1.376,
+    lightAzimuthDeg:-44,
+    lightElevDeg:38,
+    gazeYawDeg:0,
+    gazePitchDeg:0,
+    focusDistance:2.5,
+    binocularFixation:true,
+    liveSaccades:false,
+    liveAnim:false,
+  };
+  function computeLightDir(){
+    const az=eyeState.lightAzimuthDeg*Math.PI/180, el=eyeState.lightElevDeg*Math.PI/180;
+    const ce=Math.cos(el);
+    return new T.Vector3(Math.sin(az)*ce, Math.sin(el), Math.cos(az)*ce).normalize();
+  }
+  function applyEyeUniforms(dtSec){
+    if(!model) return;
+    const meta=model.eyeMeta;
+    const nL=meta?.pupilMeta?.left?.neutral_pupil_diameter_mm ?? 3.6;
+    const nR=meta?.pupilMeta?.right?.neutral_pupil_diameter_mm ?? 3.6;
+    const [curL,curR]=pupilSim.step(dtSec,eyeState);
+    const ratioL=curL/Math.max(nL,1.0), ratioR=curR/Math.max(nR,1.0);
+    const ldir=computeLightDir();
+    for(const item of model.items){
+      for(const mat of [item.clay,item.texture]){
+        if(!mat?.uniforms) continue;
+        if(mat.uniforms.lightDir) mat.uniforms.lightDir.value.copy(ldir);
+        if(mat.uniforms.sceneLum) mat.uniforms.sceneLum.value=eyeState.illumination;
+        if(mat.uniforms.corneaReflect) mat.uniforms.corneaReflect.value=eyeState.corneaReflect;
+        if(mat.uniforms.corneaRefract) mat.uniforms.corneaRefract.value=eyeState.corneaRefract;
+        if(mat.uniforms.corneaIOR) mat.uniforms.corneaIOR.value=eyeState.corneaIOR;
+        if(mat.uniforms.pupilRatioL) mat.uniforms.pupilRatioL.value=ratioL;
+        if(mat.uniforms.pupilRatioR) mat.uniforms.pupilRatioR.value=ratioR;
+      }
+    }
+    if(rig){
+      let dirty=false;
+      // Drive supplementary pupil morph targets in sync with shader when attached
+      if(rig.pupilStart>=0 && meta?.pupilMeta){
+        const pm=meta.pupilMeta;
+        const setP=(cur,info,idxD,idxC)=>{
+          const wD=cur>=info.neutral_pupil_diameter_mm?limit((cur-info.neutral_pupil_diameter_mm)/Math.max(info.max_pupil_diameter_mm-info.neutral_pupil_diameter_mm,0.1),0,1):0;
+          const wC=cur<info.neutral_pupil_diameter_mm?limit((info.neutral_pupil_diameter_mm-cur)/Math.max(info.neutral_pupil_diameter_mm-info.min_pupil_diameter_mm,0.1),0,1):0;
+          if(Math.abs(rig.weights[idxD]-wD)>1e-4||Math.abs(rig.weights[idxC]-wC)>1e-4){
+            rig.weights[idxD]=wD;rig.weights[idxC]=wC;dirty=true;
+          }
+        };
+        setP(curL,pm.left,rig.pupilStart,rig.pupilStart+1);
+        setP(curR,pm.right,rig.pupilStart+2,rig.pupilStart+3);
+      }
+      if(eyeState.liveAnim || eyeState.liveSaccades){
+        const [gy,gp]=gazeSim.step(dtSec,eyeState.gazeYawDeg,eyeState.gazePitchDeg,eyeState.liveSaccades);
+        const li=rig.joints.indexOf('left_eye'), ri=rig.joints.indexOf('right_eye');
+        if(li>=0&&ri>=0){
+          const lc=meta?.left?.rotation_center_mm?.map(x=>x/1000)||[0.031,0.303,0.099];
+          const rc=meta?.right?.rotation_center_mm?.map(x=>x/1000)||[-0.031,0.303,0.099];
+          const mid=[(lc[0]+rc[0])*0.5,(lc[1]+rc[1])*0.5,(lc[2]+rc[2])*0.5];
+          const d=Math.max(0.22,eyeState.focusDistance);
+          const yr=gy*Math.PI/180, pr=gp*Math.PI/180;
+          const tgt=[mid[0]+Math.sin(yr)*Math.cos(pr)*d, mid[1]-Math.sin(pr)*d, mid[2]+Math.cos(yr)*Math.cos(pr)*d];
+          const sol=eyeState.binocularFixation?solveBinocularGaze(tgt,lc,rc):{left:{pitch:gp,yaw:gy},right:{pitch:gp,yaw:gy}};
+          rig.angles[li][0]=sol.left.pitch;rig.angles[li][1]=sol.left.yaw;
+          rig.angles[ri][0]=sol.right.pitch;rig.angles[ri][1]=sol.right.yaw;
+          dirty=true;
+        }
+      }
+      if(dirty) rig.deform();
+    }
+  }
+  function setEyeState(patch){
+    Object.assign(eyeState,patch);
+    if(model?.eyeMeta?.pupilMeta){
+      const pm=model.eyeMeta.pupilMeta;
+      pupilSim.neutralMm=pm.left.neutral_pupil_diameter_mm;
+      pupilSim.minMm=pm.left.min_pupil_diameter_mm;
+      pupilSim.maxMm=pm.left.max_pupil_diameter_mm;
+    }
+    applyEyeUniforms(0.016);
+    schedule();
+  }
+  function getEyeState(){return {...eyeState,currentPupilLeftMm:+pupilSim.leftMm.toFixed(2),currentPupilRightMm:+pupilSim.rightMm.toFixed(2)}}
+  function getEyeMeta(){return model?.eyeMeta||null}
   function active(){return !disposed && !lost && !document.hidden && inFrame && width>0 && height>0}
   function schedule(){if(!raf && active() && model) raf=requestAnimationFrame(draw)}
   // Reserve the controls' margins when framing, but render to every pixel when zoomed.
@@ -56,7 +149,9 @@ export function createViewport(container,{onChange=()=>{},onError=()=>{}}={}){
       pitch=travel.pitch+(travel.toPitch-travel.pitch)*k;
       if(t>=1) travel=null;
     }
-    if(spin) yaw+=limit((now-(previous||now))*.001,0,.05)*.45;
+    const dtSec=previous?limit((now-previous)*.001,.001,.05):.016;
+    if(spin) yaw+=dtSec*.45;
+    applyEyeUniforms(dtSec);
     previous=now;
     const aspect=width/height;
     camera.left=-aspect/2;camera.right=aspect/2;camera.top=.5;camera.bottom=-.5;
@@ -71,7 +166,8 @@ export function createViewport(container,{onChange=()=>{},onError=()=>{}}={}){
     shadow.position.set(0,body?-.502:-.513,-.8);
     shadow.material.uniforms.strength.value=(body?.18:.126)*Math.max(0,1-Math.abs(pitch)/.38);
     renderer.render(scene,camera);
-    if(travel || spin) schedule();
+    const eyeNeedsTick=Boolean(model?.eyeMeta&&(eyeState.autoPupil||eyeState.liveSaccades));
+    if(travel || spin || eyeNeedsTick) schedule();
     else previous=0;
   }
   function size(){
@@ -205,6 +301,16 @@ export function createViewport(container,{onChange=()=>{},onError=()=>{}}={}){
     model=candidate;
     points.clear();canvas.style.cursor='grab';
     scene.add(model.root);
+    if(model.eyeMeta?.config){
+      const c=model.eyeMeta.config;
+      eyeState.pupilLeftMm=c.pupil_left_mm??model.eyeMeta.pupilMeta?.left?.neutral_pupil_diameter_mm??3.6;
+      eyeState.pupilRightMm=c.pupil_right_mm??model.eyeMeta.pupilMeta?.right?.neutral_pupil_diameter_mm??3.6;
+      eyeState.illumination=c.scene_illumination??0.5;
+      eyeState.corneaReflect=c.cornea_reflection??1.0;
+      eyeState.corneaRefract=c.cornea_refraction??1.0;
+      eyeState.corneaIOR=c.cornea_ior??1.376;
+      pupilSim.leftMm=eyeState.pupilLeftMm;pupilSim.rightMm=eyeState.pupilRightMm;
+    }
     setShadowRelief(shadowRelief);
     setMode(mode);
     if(reference) notify();
@@ -256,5 +362,5 @@ export function createViewport(container,{onChange=()=>{},onError=()=>{}}={}){
     });
     return rig;
   }
-  return {load,home,view,setMode,setShadowRelief,toggleSpin,zoom,dispose,capture,openRig,closeRig};
+  return {load,home,view,setMode,setShadowRelief,toggleSpin,zoom,dispose,capture,openRig,closeRig,setEyeState,getEyeState,getEyeMeta};
 }
