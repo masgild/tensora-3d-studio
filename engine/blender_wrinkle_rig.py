@@ -161,6 +161,9 @@ def build_blend_asset(
             )
     if not blend_path.is_file():
         raise FileNotFoundError(f"Expected .blend output not created: {blend_path}")
+    blend1_path = Path(str(blend_path) + "1")
+    if blend1_path.exists():
+        blend1_path.unlink()
     return blend_path
 
 
@@ -804,6 +807,68 @@ def _build_portrait_shader(
     bsdf.inputs["Sheen Tint"].default_value = (1.0, 0.94, 0.88, 1.0)
 
 
+def _setup_eye_and_cornea_materials(eyes, cornea) -> None:
+    """Configure physically accurate Cycles/EEVEE shading for Eyes and Corneal surface."""
+    import bpy
+
+    if cornea is not None:
+        if cornea.data.materials:
+            mat = cornea.data.materials[0]
+        else:
+            mat = bpy.data.materials.new(name="Clear cornea")
+            cornea.data.materials.append(mat)
+        mat.use_nodes = True
+        if hasattr(mat, "blend_method"):
+            mat.blend_method = "BLEND"
+
+        nt = mat.node_tree
+        nt.nodes.clear()
+
+        out_node = nt.nodes.new("ShaderNodeOutputMaterial")
+        out_node.location = (650, 0)
+
+        transp = nt.nodes.new("ShaderNodeBsdfTransparent")
+        transp.location = (-100, 120)
+        transp.inputs["Color"].default_value = (1.0, 1.0, 1.0, 1.0)
+
+        glossy = nt.nodes.new("ShaderNodeBsdfGlossy")
+        glossy.location = (-100, -40)
+        glossy.inputs["Color"].default_value = (1.0, 1.0, 1.0, 1.0)
+        glossy.inputs["Roughness"].default_value = 0.015
+
+        fresnel = nt.nodes.new("ShaderNodeFresnel")
+        fresnel.location = (-100, 280)
+        fresnel.inputs["IOR"].default_value = 1.376
+
+        mix_cornea = nt.nodes.new("ShaderNodeMixShader")
+        mix_cornea.location = (180, 100)
+        nt.links.new(fresnel.outputs["Fac"], mix_cornea.inputs["Fac"])
+        nt.links.new(transp.outputs["BSDF"], mix_cornea.inputs[1])
+        nt.links.new(glossy.outputs["BSDF"], mix_cornea.inputs[2])
+
+        light_path = nt.nodes.new("ShaderNodeLightPath")
+        light_path.location = (180, 320)
+
+        mix_shadow = nt.nodes.new("ShaderNodeMixShader")
+        mix_shadow.location = (420, 40)
+        nt.links.new(light_path.outputs["Is Shadow Ray"], mix_shadow.inputs["Fac"])
+        nt.links.new(mix_cornea.outputs["Shader"], mix_shadow.inputs[1])
+        nt.links.new(transp.outputs["BSDF"], mix_shadow.inputs[2])
+        nt.links.new(mix_shadow.outputs["Shader"], out_node.inputs["Surface"])
+
+    if eyes is not None and eyes.data.materials:
+        for mat in eyes.data.materials:
+            if mat is None:
+                continue
+            mat.use_nodes = True
+            nt = mat.node_tree
+            for node in nt.nodes:
+                if node.type == "BSDF_PRINCIPLED":
+                    node.inputs["Roughness"].default_value = 0.22
+                    if "Specular IOR Level" in node.inputs:
+                        node.inputs["Specular IOR Level"].default_value = 0.55
+
+
 def _setup_lighting_and_cameras(scene, head) -> None:
     import bpy
     from mathutils import Vector
@@ -1075,8 +1140,9 @@ def _worker_build(args: argparse.Namespace) -> None:
             [("w", arm, f'["w_{ch}"]')],
         )
 
-    # 6. Dynamic Blender 4.3.2 Tangent-Space SSS Skin Shader
+    # 6. Dynamic Blender 4.3.2 Tangent-Space SSS Skin Shader + Eye/Cornea Shading
     _build_portrait_shader(head, arm, bundle_dir, manifest, driver_defs)
+    _setup_eye_and_cornea_materials(eyes, cornea)
 
     # 7. Embed persistent temporal filter script in bpy.data.texts
     txt = bpy.data.texts.get("wrinkle_temporal_filter.py") or bpy.data.texts.new("wrinkle_temporal_filter.py")
@@ -1102,6 +1168,9 @@ def _worker_build(args: argparse.Namespace) -> None:
 
     bpy.ops.file.pack_all()
     bpy.ops.wm.save_as_mainfile(filepath=str(args.out_blend), compress=True)
+    blend1_path = Path(str(args.out_blend) + "1")
+    if blend1_path.exists():
+        blend1_path.unlink()
 
 
 def _worker_render_smoke(args: argparse.Namespace) -> None:

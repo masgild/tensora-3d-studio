@@ -9,6 +9,7 @@ samples/
 cache/
 runtime/
 models/
+assets/wrinkle_rig/
 
 # Large model weights & 3D outputs
 *.npz

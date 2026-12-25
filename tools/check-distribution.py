@@ -35,13 +35,15 @@ REQUIRED = set("""
 """.split()).union(PINNED)
 for folder, names in {
     "docs": "mesh-editing.md photo-guide.ko.md photo-guide.md requirements.ko.md requirements.md",
-    "engine": """body.py body_auto.py body_silhouettes.py body_views.py chest.py combined.py
+    "engine": """arkit_rig.py blender_wrinkle_rig.py body.py body_auto.py body_silhouettes.py body_views.py chest.py combined.py
         ear_detail.py face.py face_auto.py face_outline.py face_texture.py face_views.py
-        identity.py mesh_edit.py portrait.py portrait_surface.py profile_lips.py
+        face_wrinkles.py identity.py mesh_edit.py portrait.py portrait_surface.py profile_lips.py
         profile_symmetry.py rig.py rig_delivery.py runtime.py side_tracks.py t_face.py""",
+    "scripts": "generate_wrinkle_rig.py render_wrinkle_validation.py",
     "src/viewport": "ambient.js finish.js model.js rig.js viewer.js",
     "static": """app.js combined.js fonts.css i18n.js icons.js index.html inspector.js mark.svg
         photo-guide.css photo-guide.js photo-zip.js review-text.js review.css rig-ui.js style.css theme.js""",
+    "tests": "__init__.py test_arkit_rig.py test_blender_wrinkle_rig.py test_face_wrinkles.py",
 }.items():
     REQUIRED.update(f"{folder}/{name}" for name in names.split())
 ALLOWED = re.compile(

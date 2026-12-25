@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "rig_glb": "/tmp/tmp_xhoy12t/face_rig.glb",
+  "rig_glb": "/tmp/tmpkt4dvu04/face_rig.glb",
   "head_npz": "/home/acoin/Desktop/project/tensora-3d-studio/models/v4_0/gnm_head.npz",
   "atlas_resolution": [
     2048,
