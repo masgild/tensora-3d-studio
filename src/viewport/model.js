@@ -55,7 +55,35 @@ export async function decode(buffer,mode,anisotropy=1,reference=null) {
     scene.position.sub(model.frame.center);
     root.scale.setScalar(1/model.frame.height);
     root.updateMatrixWorld(true);
-    bakeAmbient(items.filter(i=>!i.cornea&&!i.tear&&!i.eyelash),body);
+    // Bake head/body ambient occlusion WITHOUT oral cavity meshes (teeth/gums/tongue):
+    // in neutral pose the lips are closed, so baking the head over the mouth traps
+    // occlusion = 1.0 on the teeth and turns them pitch black when the rig opens the mouth!
+    const exterior = items.filter(i=>!i.cornea&&!i.tear&&!i.eyelash&&!i.oral);
+    const oralItems = items.filter(i=>i.oral);
+    if (exterior.length) bakeAmbient(exterior, body);
+    if (oralItems.length) {
+      // Self-bake oral meshes alone so teeth/gums keep subtle natural inter-arch shading,
+      // then soften AO & add gentle cavity depth falloff (-Z) so front teeth stay bright ivory
+      // while the deep inner mouth cavity retains organic shadow when smiling or opening the jaw.
+      bakeAmbient(oralItems, body);
+      const mouthBox = new T.Box3();
+      for (const item of oralItems) mouthBox.expandByObject(item.mesh);
+      const zMin = mouthBox.min.z, zSpan = Math.max(1e-4, mouthBox.max.z - zMin);
+      const wp = new T.Vector3();
+      for (const item of oralItems) {
+        const g = item.mesh.geometry, pos = g.attributes.position, af = g.attributes.ambientField;
+        if (!af) continue;
+        for (let j = 0; j < pos.count; ++j) {
+          wp.fromBufferAttribute(pos, j).applyMatrix4(item.mesh.matrixWorld);
+          const depth = 1.0 - Math.max(0, Math.min(1, (wp.z - zMin) / zSpan)); // 0 = front teeth, 1 = back throat
+          const selfOcc = af.getX(j);
+          // Front incisors stay gently lit (~0.16-0.28 AO); deep mouth cavity shades smoothly to ~0.62
+          const occ = Math.min(0.65, selfOcc * 0.30 + depth * 0.42 + 0.10);
+          af.setXYZW(j, occ, af.getY(j) * 0.25, af.getZ(j) * 0.25, af.getW(j) * 0.25);
+        }
+        af.needsUpdate = true;
+      }
+    }
     for(const item of items) {
       prepare(item,rotation,anisotropy);
       display(item,'clay');

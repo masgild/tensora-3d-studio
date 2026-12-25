@@ -304,7 +304,7 @@ export function describe(mesh) {
     ocularAtlas,
     eyelash: /eyelash/.test(label),
     tear: /tear|meniscus|caruncle/.test(label),
-    oral: /tongue|mouth|gums/.test(label),
+    oral: /tongue|mouth|gums|teeth/.test(label),
   };
 }
 
@@ -353,9 +353,7 @@ export function prepare(item, rotation, anisotropy) {
   const geom = mesh.geometry, num = geom.attributes.position.count, cols = geom.attributes.color;
   geom.setAttribute('rigHighlight', new T.BufferAttribute(new Float32Array(num), 1));
   if (!geom.attributes.ambientField) {
-    const af = new Float32Array(num * 4);
-    for (let i = 0; i < num; ++i) af[i * 4 + 3] = 1;
-    geom.setAttribute('ambientField', new T.BufferAttribute(af, 4));
+    geom.setAttribute('ambientField', new T.BufferAttribute(new Float32Array(num * 4), 4));
   }
   const clay = new Float32Array(num * 3), source = new Float32Array(num * 3);
   const separateEyes = /^(eyes|irises|pupils|scleras)$/i.test(original.name);
@@ -371,7 +369,7 @@ export function prepare(item, rotation, anisotropy) {
         source[c] = x <= .04045 ? x / 12.92 : ((x + .055) / 1.055) ** 2.4;
       }
     }
-    let tone = oral ? .31 : eyelash ? .14 : 1;
+    let tone = oral ? .72 : eyelash ? .14 : 1;
     if (label.includes('pupil')) tone = .033;
     else if (label.includes('iris') && (separateEyes || !original.map)) tone = .20;
     else if (label.includes('inner eye')) tone = .27;

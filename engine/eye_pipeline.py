@@ -322,13 +322,13 @@ def _pack_refined_face_glb(
             "pbrMetallicRoughness": (
                 {
                     "baseColorTexture": {"index": tex_mouth},
-                    "roughnessFactor": 0.72,
+                    "roughnessFactor": 0.42,
                     "metallicFactor": 0.0,
                 }
                 if tex_mouth is not None
                 else {
-                    "baseColorFactor": [0.76, 0.52, 0.50, 1.0],
-                    "roughnessFactor": 0.72,
+                    "baseColorFactor": [1.0, 1.0, 1.0, 1.0] if mouth_uv_src[0] is not None else [0.86, 0.82, 0.78, 1.0],
+                    "roughnessFactor": 0.42,
                     "metallicFactor": 0.0,
                 }
             ),

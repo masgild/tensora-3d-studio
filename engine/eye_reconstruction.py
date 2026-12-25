@@ -641,12 +641,14 @@ def fit_character_eyes(
             iris_c2d, iris_r_px, pupil_c2d, pupil_r_px, appearance, fit_err_px = _fit_iris_and_pupil_2d(
                 front_rgb, iris_2d, lid_2d
             )
-            # Apply measured iris & pupil diameters within anatomical human bounds
+            # Apply measured iris & pupil diameters preserving both realistic and stylized character proportions
             meas_iris_r = iris_r_px * mm_per_px
-            if 4.6 <= meas_iris_r <= 6.6:
-                iris_r_mm = float(np.clip(0.75 * meas_iris_r + 0.25 * iris_r_mm, MIN_IRIS_DIAMETER_MM * 0.5, MAX_IRIS_DIAMETER_MM * 0.5))
+            max_iris_r = min(8.2, eyeball_r * 0.68)
+            if 4.6 <= meas_iris_r <= max_iris_r:
+                w_m = 0.85 if meas_iris_r > 6.4 else 0.75
+                iris_r_mm = float(np.clip(w_m * meas_iris_r + (1.0 - w_m) * iris_r_mm, MIN_IRIS_DIAMETER_MM * 0.5, max_iris_r))
             meas_pupil_r = pupil_r_px * mm_per_px
-            neutral_pupil_r_mm = float(np.clip(meas_pupil_r, 1.35, min(2.65, iris_r_mm * 0.46)))
+            neutral_pupil_r_mm = float(np.clip(meas_pupil_r, 1.35, min(2.95, iris_r_mm * 0.46)))
 
             # Fine-tune optical center X/Y from 2D iris center residual (clamped <= 0.8 mm,
             # never pulling laterally outward past fitted iris center!)
@@ -771,8 +773,8 @@ def refine_eyeball_and_cornea_geometry(
         R_ball = fit.eyeball_radius_mm
         R_iris = fit.iris_radius_mm
         R_pupil = fit.neutral_pupil_radius_mm
-        # Clamp iris radius safely inside the sphere equatorial radius
-        R_iris = min(R_iris, R_ball * 0.56)
+        # Clamp iris radius safely inside the sphere equatorial radius (allowing stylized larger irises)
+        R_iris = min(R_iris, R_ball * 0.66)
         R_pupil = min(R_pupil, R_iris * 0.52)
 
         # ---- 1. Refine eye_interiors (sclera + recessed concave iris + recessed optical pupil) ----

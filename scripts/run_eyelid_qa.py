@@ -80,12 +80,12 @@ def main() -> None:
     OUT_ROOT.mkdir(parents=True, exist_ok=True)
     report_all: dict[str, dict] = {}
 
-    # 1. Re-refine & verify fixed 2048x3072 UV preservation on user_amber & user_dark first!
-    for key in ("user_amber", "user_dark"):
+    # 1. Re-refine & verify compact frontal/macro renders across diverse characters (including Male Example A!)
+    for key in ("example_a", "user_amber", "user_dark"):
         cdir = QA_ROOT / key
         if not cdir.is_dir():
             continue
-        print(f"[Eyelid QA] Re-refining {key} (preserving 2048x3072 skin UVs + eyelid system) ...")
+        print(f"[Eyelid QA] Re-refining {key} (preserving skin UVs + clean skin + reference-matched lashes) ...")
         rep = eye_pipeline.refine_job_eyes(cdir)
         c_out = OUT_ROOT / key
         c_out.mkdir(parents=True, exist_ok=True)
@@ -108,20 +108,24 @@ def main() -> None:
         _make_grid(
             [
                 (cdir / "front.png", f"{key}: Reference Photo"),
-                (c_out / "renders" / "03_frontal.png", f"{key}: Frontal (Fixed UV + Eyes)"),
+                (c_out / "renders" / "03_frontal.png", f"{key}: Frontal (Cleaned Skin + 3D Lashes)"),
                 (c_out / "renders" / "01_macro_left_eye.png", f"{key}: Single Eye Ultra-Macro"),
             ],
             c_out / f"{key}_verified_sheet.png",
             cols=3,
         )
-        report_all[key] = {"eyelid_diagnostics": rep["eyelid_diagnostics"], "targets": len(rep["eyelid_targets"]) + 640}
+        report_all[key] = {
+            "eyelid_diagnostics": rep["eyelid_diagnostics"],
+            "eyelash_audit": rep.get("eyelash_audit"),
+            "targets": len(rep["eyelid_targets"]) + 640,
+        }
 
     # 2. Full Eyelid Anatomy, 0/25/50/75/100% Blink, Gaze Follow, 9 Combos, Slow-Mo & Conversational Video on Example C & User Blue!
     for key in ("example_c", "user_blue"):
         cdir = QA_ROOT / key
         if not cdir.is_dir():
             continue
-        print(f"[Eyelid QA] Refining & rendering full Eyelid QA + Videos on {key} ...")
+        print(f"[Eyelid QA] Refining & rendering full Eyelid + Lash QA + Videos on {key} ...")
         rep = eye_pipeline.refine_job_eyes(cdir)
         c_out = OUT_ROOT / key
         c_out.mkdir(parents=True, exist_ok=True)
@@ -135,6 +139,15 @@ def main() -> None:
             p_glb.write_bytes(b"".join(rig_delivery.portable_chunks(fp, copy.deepcopy(doc), origin, None)))
 
         rdir = c_out / "renders"
+        # Also render compact frontal + ultra-macro eye view for reference comparison!
+        subprocess.run(
+            [
+                str(BLENDER_BIN), "--background", "--python",
+                str(ROOT / "scripts" / "render_eye_validation.py"), "--",
+                "--glb", str(p_glb), "--out", str(rdir / "eye_compact"), "--mode", "compact",
+            ],
+            check=True, capture_output=True, text=True,
+        )
         proc = subprocess.run(
             [
                 str(BLENDER_BIN), "--background", "--python",
@@ -198,6 +211,17 @@ def main() -> None:
             ],
             c_out / f"{key}_lash_9poses_sheet.png",
             cols=3, cell_w=580, cell_h=410,
+        )
+
+        _make_grid(
+            [
+                (cdir / "front.png", f"{key}: Reference Photo"),
+                (rdir / "eye_compact" / "03_frontal.png", f"{key}: 3D Refined (Clean Skin + 3D Lashes)"),
+                (rdir / "eye_compact" / "01_macro_left_eye.png", f"{key}: Single Eye Ultra-Macro"),
+                (rdir / "blink_front_100.png", f"{key}: Full Blink 100% (Clean Skin + Downward Lashes)"),
+            ],
+            c_out / f"{key}_ref_vs_3d_sheet.png",
+            cols=4, cell_w=500, cell_h=440,
         )
 
         slowmo_media = _encode_video_and_gif(rdir / "slowmo_blink", c_out / f"{key}_slowmo_blink", fps=12)

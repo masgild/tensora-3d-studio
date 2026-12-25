@@ -222,9 +222,9 @@ def _enhance_cycles_ocular_materials(objs: dict[str, bpy.types.Object], clay_mod
                 bsdf.inputs["Base Color"].default_value = (0.22, 0.20, 0.19, 1.0)
                 bsdf.inputs["Roughness"].default_value = 0.45
             else:
-                bsdf.inputs["Roughness"].default_value = 0.36
+                bsdf.inputs["Roughness"].default_value = 0.50
                 if "Specular IOR Level" in bsdf.inputs:
-                    bsdf.inputs["Specular IOR Level"].default_value = 0.52
+                    bsdf.inputs["Specular IOR Level"].default_value = 0.16
         elif lname == "eyes" or lname.startswith("eyes"):
             if clay_mode:
                 for link in list(bsdf.inputs["Base Color"].links):

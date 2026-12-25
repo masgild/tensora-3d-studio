@@ -477,9 +477,12 @@ def clean_eye_region_skin_texture(
     for side in ("left", "right"):
         rim_v[topo.eyelid_rim_ordered[side]] = True
     rim_local = rim_v[skin_tris].any(1) & ~g["eye_sockets"][skin_tris].all(1)
+    # Full pretarsal upper & lower eyelid projection zone where drawn photographic lashes bake!
+    orb_local = (g["left_orbital_region"][skin_tris].any(1) | g["right_orbital_region"][skin_tris].any(1)) & ~sock_local
 
     sock_mask = np.zeros((h, w), dtype=np.uint8)
     rim_mask = np.zeros((h, w), dtype=np.uint8)
+    orb_mask = np.zeros((h, w), dtype=np.uint8)
 
     def _fill_uv_tris(mask_img: np.ndarray, tri_sel: np.ndarray) -> None:
         tri_uvs = uv_skin[tri_sel]
@@ -490,11 +493,16 @@ def clean_eye_region_skin_texture(
 
     _fill_uv_tris(sock_mask, sock_local)
     _fill_uv_tris(rim_mask, rim_local)
+    _fill_uv_tris(orb_mask, orb_local)
 
-    # Dilate rim_mask generously enough to catch projected upper-lash dark streaks right above the lid margin
-    k_lash = max(5, int(round(w * 0.011)) | 1)
-    k_ctx = max(13, int(round(w * 0.026)) | 1)
-    rim_band = cv2.dilate(rim_mask, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (k_lash, k_lash)))
+    # Wide lash-projection search band covering both upper pretarsal lash streaks (~45-62px at 2048)
+    # and lower projected lash hairs (~25-35px at 2048), strictly clipped inside orbital skin (never brows!)
+    k_lash = max(13, int(round(w * 0.030)) | 1)
+    k_ctx = max(21, int(round(w * 0.042)) | 1)
+    rim_band = cv2.dilate(rim_mask, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (k_lash, k_lash))) & orb_mask
+    # Immediate tight lashline band (10px) where dense photographic lashes coalesce into dark blurred smears
+    k_tight = max(5, int(round(w * 0.0085)) | 1)
+    tight_band = cv2.dilate(rim_mask, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (k_tight, k_tight))) & orb_mask
     # Outer clean periocular skin reference ring (outside socket & outside lash band)
     outer_ring = cv2.dilate(rim_band | sock_mask, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (k_ctx, k_ctx)))
     ref_skin_mask = (outer_ring > 0) & (sock_mask == 0) & (rim_band == 0)
@@ -502,51 +510,82 @@ def clean_eye_region_skin_texture(
     out = rgb.astype(np.float32)
 
     # ---- Step A: Clean `eye_sockets` completely of projected iris/catchlight remnants ----
-    # Replace eye_socket lining with warm moist mucosal/orbital-skin tone derived from local periocular skin
     if ref_skin_mask.sum() >= 30 and sock_mask.any():
         ref_px = out[ref_skin_mask]
         ref_med = np.median(ref_px, axis=0)
-        # Moist inner orbital waterline is subtly warmer & slightly pinker/deeper than outer eyelid skin
         waterline_col = np.array([
             min(245.0, ref_med[0] * 0.90 + 18.0),
             max(30.0, ref_med[1] * 0.78 + 4.0),
             max(28.0, ref_med[2] * 0.76 + 4.0),
         ], dtype=np.float32)
-        inpaint_sock = cv2.inpaint(rgb, sock_mask, max(5, k_lash), cv2.INPAINT_TELEA).astype(np.float32)
+        inpaint_sock = cv2.inpaint(rgb, sock_mask, max(5, k_tight), cv2.INPAINT_TELEA).astype(np.float32)
         target_sock = 0.55 * inpaint_sock + 0.45 * waterline_col[None, None, :]
         sock_alpha = cv2.GaussianBlur((sock_mask > 0).astype(np.float32), (0, 0), sigmaX=1.6) * s
         out = out * (1.0 - sock_alpha[:, :, None]) + target_sock * sock_alpha[:, :, None]
 
-    # ---- Step B: Selectively lift dark projected eyelashes/glare along the immediate rim band ----
-    # Only target pixels in `rim_band` that are significantly darker (projected lashes) or anomalously
-    # bright/white (projected sclera/catchlight bleed) compared to local eyelid skin!
+    # ---- Step B: Clean drawn/projected photographic eyelashes across upper pretarsal & lower lid ----
+    # Uses morphological Black-Hat filtering to isolate linear dark lash hairs & lash smears while
+    # preserving smooth eyelid skin tone, eyeshadow gradients, and intentional cosmetic eyeliner!
     cleaned_px = int((sock_mask > 0).sum())
     if rim_band.any():
         out_u8 = np.clip(out, 0, 255).astype(np.uint8)
-        luma = 0.299 * out[:, :, 0] + 0.587 * out[:, :, 1] + 0.114 * out[:, :, 2]
-        local_skin = cv2.GaussianBlur(out, (0, 0), sigmaX=max(5.0, w * 0.009))
+        luma = (0.299 * out[:, :, 0] + 0.587 * out[:, :, 1] + 0.114 * out[:, :, 2]).astype(np.float32)
+        luma_u8 = np.clip(luma, 0, 255).astype(np.uint8)
+
+        # Black-hat isolates thin dark hair strokes (projected upper/lower lashes) without touching smooth eyeshadow!
+        bh_k = max(9, int(round(w * 0.011)) | 1)
+        blackhat = cv2.morphologyEx(
+            luma_u8,
+            cv2.MORPH_BLACKHAT,
+            cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (bh_k, bh_k)),
+        ).astype(np.float32)
+
+        # Broad local skin luminance estimate (large sigma ignores thin lash streaks)
+        local_skin = cv2.GaussianBlur(out, (0, 0), sigmaX=max(11.0, w * 0.016))
         local_luma = 0.299 * local_skin[:, :, 0] + 0.587 * local_skin[:, :, 1] + 0.114 * local_skin[:, :, 2]
 
-        # When character wears intentional dark cosmetic eyeliner, tighten the lash-removal threshold
-        # and preserve crisp saturated dark eyeliner wings while lifting blurry grey projected hairs!
         liner_guard = float(np.clip(preserve_eyeliner, 0.0, 1.0))
-        dark_thresh = 18.0 + 18.0 * liner_guard
-        is_dark_lash = (rim_band > 0) & (luma < local_luma - dark_thresh)
+        # Detect: (1) individual projected lash hairs via black-hat anywhere in rim_band,
+        #         (2) coalesced dark lash smears inside tight_band,
+        #         (3) bright sclera/catchlight bleed along the lid margin
+        is_lash_hair = (rim_band > 0) & ((blackhat > 9.5) | (luma < local_luma - 13.0))
+        is_tight_smear = (tight_band > 0) & (luma < local_luma - (9.0 + 8.0 * liner_guard))
+        is_glint_bleed = (rim_band > 0) & (luma > local_luma + 24.0)
+
+        artifact_bool = is_lash_hair | is_tight_smear | is_glint_bleed
         if liner_guard > 0.35:
-            # Preserve very dark solid eyeliner band right at the immediate 2px rim; clean outer blurry fringe
+            # Preserve ONLY the crisp narrow 3px cosmetic eyeliner core right at the rim edge;
+            # still completely erase all upward-projected photographic lash hairs & lower lashes!
             core_liner = cv2.dilate(rim_mask, np.ones((3, 3), np.uint8), iterations=1) > 0
-            is_dark_lash = is_dark_lash & ~(core_liner & (luma < 45.0))
-        is_glint_bleed = (rim_band > 0) & (luma > local_luma + 26.0)
-        artifact_mask = ((is_dark_lash | is_glint_bleed).astype(np.uint8)) * 255
+            artifact_bool = artifact_bool & ~(core_liner & (luma < 42.0))
+
+        artifact_mask = (artifact_bool.astype(np.uint8)) * 255
         if artifact_mask.any():
             artifact_mask = cv2.dilate(artifact_mask, np.ones((3, 3), np.uint8), iterations=1)
-            repaired = cv2.inpaint(out_u8, artifact_mask, max(4, k_lash), cv2.INPAINT_TELEA).astype(np.float32)
-            # Keep a subtle natural lash-root shadow (stronger when cosmetic eyeliner is detected)
-            keep_orig = 0.22 + 0.28 * liner_guard
+            repaired = cv2.inpaint(out_u8, artifact_mask, max(6, k_tight), cv2.INPAINT_TELEA).astype(np.float32)
+            # Blend inpainted skin smoothly with subtle pore-preserving high-pass from clean local skin
+            # (keep almost zero drawn lash ghosts so closed eyelids look completely clean!)
+            keep_orig = 0.06 + 0.08 * liner_guard
             repaired_soft = (1.0 - keep_orig) * repaired + keep_orig * out
-            art_alpha = cv2.GaussianBlur((artifact_mask > 0).astype(np.float32), (0, 0), sigmaX=1.2) * (0.88 * s)
+            art_alpha = cv2.GaussianBlur((artifact_mask > 0).astype(np.float32), (0, 0), sigmaX=1.6) * (0.96 * s)
             out = out * (1.0 - art_alpha[:, :, None]) + repaired_soft * art_alpha[:, :, None]
             cleaned_px += int((artifact_mask > 0).sum())
+
+        # Second gentle pass on residual faint dark lash ghosts directly on the upper pretarsal lid
+        out_u8_2 = np.clip(out, 0, 255).astype(np.uint8)
+        luma2 = (0.299 * out[:, :, 0] + 0.587 * out[:, :, 1] + 0.114 * out[:, :, 2]).astype(np.float32)
+        bh2 = cv2.morphologyEx(
+            np.clip(luma2, 0, 255).astype(np.uint8),
+            cv2.MORPH_BLACKHAT,
+            cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (max(7, bh_k - 2), max(7, bh_k - 2))),
+        ).astype(np.float32)
+        resid_mask = (((rim_band > 0) & (bh2 > 7.5)).astype(np.uint8)) * 255
+        if resid_mask.any():
+            resid_mask = cv2.dilate(resid_mask, np.ones((3, 3), np.uint8), iterations=1)
+            rep2 = cv2.inpaint(out_u8_2, resid_mask, 5, cv2.INPAINT_TELEA).astype(np.float32)
+            a2 = cv2.GaussianBlur((resid_mask > 0).astype(np.float32), (0, 0), sigmaX=1.2) * (0.88 * s)
+            out = out * (1.0 - a2[:, :, None]) + rep2 * a2[:, :, None]
+            cleaned_px += int((resid_mask > 0).sum())
 
     cleaned_img = Image.fromarray(np.clip(out, 0, 255).astype(np.uint8), mode="RGB")
     return cleaned_img, {"cleaned_pixels": cleaned_px, "strength": round(s, 3), "eyeliner_preserved": round(float(preserve_eyeliner), 3)}

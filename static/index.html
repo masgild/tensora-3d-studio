@@ -1,217 +1,376 @@
 <!doctype html>
-<html lang="en"><head>
-<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<meta name="studio" content="{{STUDIO_KEY}}"><link rel="icon" href="/static/mark.svg">
-<script src="/static/theme.js"></script>
-<title>TENSORA 3D Studio 1.0 by CHIEFLEE · 3D 메시 작업실</title>
-<link rel="stylesheet" href="/static/fonts.css"><link rel="stylesheet" href="/static/style.css">
-<link rel="stylesheet" href="/static/review.css"><link rel="stylesheet" href="/static/photo-guide.css"><script type="module" src="/static/app.js"></script></head>
+<html lang="en">
+
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <meta name="studio" content="{{STUDIO_KEY}}">
+  <link rel="icon" href="/static/mark.svg">
+  <script src="/static/theme.js"></script>
+  <title>TENSORA 3D Studio 1.0 by CHIEFLEE · 3D 메시 작업실</title>
+  <link rel="stylesheet" href="/static/fonts.css">
+  <link rel="stylesheet" href="/static/style.css">
+  <link rel="stylesheet" href="/static/review.css">
+  <link rel="stylesheet" href="/static/photo-guide.css">
+  <script type="module" src="/static/app.js"></script>
+</head>
+
 <body>
-<header class="topbar">
- <div class="studioMark">
-  <a class="brand" href="/" aria-label="TENSORA 3D Studio" title="작업실 새로고침"><img src="/static/mark.svg" width="36" height="36" alt=""><b>TENSORA<span> 3D Studio</span></b></a>
-  <div class="makerLine">
-    <a class="maker" href="https://github.com/DOGMA-Js/tensora-3d-studio" target="_blank" rel="noopener noreferrer" referrerpolicy="no-referrer" title="GitHub · github.com/DOGMA-Js/tensora-3d-studio" aria-label="CHIEFLEE · GitHub · DOGMA-Js/tensora-3d-studio">by <strong>CHIEFLEE</strong><svg viewBox="0 0 12 12" width="10" height="10" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 10 10 2M3 2h7v7"/></svg></a>
-    <a class="makerSupport" href="https://buymeacoffee.com/dogmajs" target="_blank" rel="noopener noreferrer" referrerpolicy="no-referrer" title="CHIEFLEE 후원하기" aria-label="CHIEFLEE 후원하기"><svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><path d="M20.7 5.8a5.5 5.5 0 0 0-7.8 0L12 6.7l-.9-.9a5.5 5.5 0 0 0-7.8 7.8L12 22l8.7-8.4a5.5 5.5 0 0 0 0-7.8Z"/></svg><span>후원</span></a>
-  </div>
- </div>
- <nav><button id="studio" aria-label="작업실" class="nav-on"><i data-i="Box"></i>작업실</button><button id="past" aria-label="작업 기록"><i data-i="History"></i>작업 기록<span id="hCount" hidden></span></button></nav>
- <div class="system">
- <button id="reviewOpen" aria-label="AI 편집" title="MCP 사본 편집과 검수"><i data-i="Sparkles"></i><b>AI 편집</b><span id="reviewAlert" hidden></span></button>
- <button id="conn" title="설정" aria-label="설정" aria-haspopup="dialog"><i data-i="Settings"></i><span>설정</span><span class="led"></span><span id="connected" class="srOnly">로컬 연결 중</span></button>
- <span class="divider"></span>
- <button id="themeToggle" aria-label="다크 모드" aria-pressed="false" title="다크 모드로 전환">
-  <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-   <path class="moonIcon" d="M20.8 13.3A9 9 0 0 1 10.7 3.2 9 9 0 1 0 20.8 13.3Z"/>
-   <g class="sunIcon"><circle cx="12" cy="12" r="4.3"/><path d="M12 1.5v2.2M12 20.3v2.2M1.5 12h2.2M20.3 12h2.2M4.58 4.58l1.56 1.56m11.72 11.72 1.56 1.56m0-14.84-1.56 1.56M6.14 17.86l-1.56 1.56"/></g>
-  </svg>
- </button>
- <button id="photoGuide" title="사진 가이드" aria-label="사진 가이드" aria-haspopup="dialog"><i data-i="Camera"></i><span>사진 가이드</span></button>
- <button id="help" title="사용 가이드" aria-label="사용 가이드"><i data-i="CircleHelp"></i><span>사용 가이드</span></button>
- </div>
-</header>
-<main>
-<aside>
-<div id="workTabs"><button id="meshTab" aria-pressed="true"><i data-i="Box"></i>메시 생성</button><button id="rigToggle" aria-pressed="false" disabled><i data-i="PersonStanding"></i><span id="rigTabLabel">부위 · 리깅</span></button><button id="eyeToggle" aria-pressed="false" disabled><i data-i="Eye"></i><span>눈 정밀 보정</span></button></div>
-<section id="eyePane" hidden>
- <div class="between"><h1>Eye Refinement</h1><button class="quiet" id="eyeRevert" hidden>Revert</button></div>
- <p id="eyeStatus" class="sub">Optional post-GNM ocular geometry, iris/sclera, pupil, lashes &amp; cornea refinement.</p>
- <div class="rigRow"><button class="primary" id="eyeApply">Apply Eye Refinement</button><button class="quiet" id="eyeCompareBtn" hidden>Compare Before</button></div>
- <div class="between rigHead"><h2>Pupil &amp; Illumination</h2><label><input type="checkbox" id="eyeAutoPupil">Auto</label></div>
- <div class="rigRow checks"><label><input type="checkbox" id="eyePupilLock" checked>Link L/R</label></div>
- <div class="rigAmount"><label for="eyePupilL">Left Pupil</label><input type="range" id="eyePupilL" min="2.0" max="8.0" step="0.1" value="3.6"><output id="eyePupilLOut">3.6 mm</output></div>
- <div class="rigAmount"><label for="eyePupilR">Right Pupil</label><input type="range" id="eyePupilR" min="2.0" max="8.0" step="0.1" value="3.6"><output id="eyePupilROut">3.6 mm</output></div>
- <div class="rigAmount"><label for="eyeIllum">Scene Light</label><input type="range" id="eyeIllum" min="0" max="100" step="1" value="50"><output id="eyeIllumOut">50%</output></div>
- <div class="between rigHead"><h2>Iris &amp; Sclera</h2></div>
- <div class="rigAmount"><label for="eyeIrisDetail">Iris Detail</label><input type="range" id="eyeIrisDetail" min="30" max="150" step="1" value="100"><output id="eyeIrisDetailOut">100%</output></div>
- <div class="rigAmount"><label for="eyeIrisHue">Iris Hue</label><input type="range" id="eyeIrisHue" min="-180" max="180" step="1" value="0"><output id="eyeIrisHueOut">0°</output></div>
- <div class="rigAmount"><label for="eyeIrisSat">Iris Sat</label><input type="range" id="eyeIrisSat" min="30" max="170" step="1" value="100"><output id="eyeIrisSatOut">100%</output></div>
- <div class="rigAmount"><label for="eyeScleraVasc">Vessels</label><input type="range" id="eyeScleraVasc" min="0" max="100" step="1" value="72"><output id="eyeScleraVascOut">72%</output></div>
- <div class="rigAmount"><label for="eyeScleraRed">Redness</label><input type="range" id="eyeScleraRed" min="0" max="100" step="1" value="35"><output id="eyeScleraRedOut">35%</output></div>
- <div class="between rigHead"><h2>Cornea &amp; Lighting</h2></div>
- <div class="rigAmount"><label for="eyeCorneaRefl">Reflection</label><input type="range" id="eyeCorneaRefl" min="0" max="150" step="1" value="100"><output id="eyeCorneaReflOut">100%</output></div>
- <div class="rigAmount"><label for="eyeCorneaRefr">Refraction</label><input type="range" id="eyeCorneaRefr" min="0" max="140" step="1" value="100"><output id="eyeCorneaRefrOut">100%</output></div>
- <div class="rigAmount"><label for="eyeLightAz">Light Angle</label><input type="range" id="eyeLightAz" min="-120" max="120" step="1" value="-44"><output id="eyeLightAzOut">-44°</output></div>
- <div class="between rigHead"><h2>Gaze &amp; Eyelids</h2></div>
- <div class="rigRow checks"><label><input type="checkbox" id="eyeBinocular" checked>Convergence</label><label><input type="checkbox" id="eyeLiveSaccades">Live Saccades</label></div>
- <div class="rigRow checks"><label><input type="checkbox" id="eyeGazeFollow" checked>Gaze Lid Follow</label><label><input type="checkbox" id="eyeAutoBlink">Natural Blinks</label></div>
- <div class="rigAmount"><label for="eyeGazeYaw">Gaze H</label><input type="range" id="eyeGazeYaw" min="-32" max="32" step="1" value="0"><output id="eyeGazeYawOut">0°</output></div>
- <div class="rigAmount"><label for="eyeGazePitch">Gaze V</label><input type="range" id="eyeGazePitch" min="-22" max="22" step="1" value="0"><output id="eyeGazePitchOut">0°</output></div>
- <div class="rigAmount"><label for="eyeFocusDist">Fixation</label><input type="range" id="eyeFocusDist" min="0.25" max="4.0" step="0.05" value="2.5"><output id="eyeFocusDistOut">2.50 m</output></div>
- <div class="rigAmount"><label for="eyeBlink">Blink</label><input type="range" id="eyeBlink" min="0" max="100" step="1" value="0"><output id="eyeBlinkOut">0%</output></div>
- <div class="rigAmount"><label for="eyeBlinkL">Left Close</label><input type="range" id="eyeBlinkL" min="0" max="100" step="1" value="0"><output id="eyeBlinkLOut">0%</output></div>
- <div class="rigAmount"><label for="eyeBlinkR">Right Close</label><input type="range" id="eyeBlinkR" min="0" max="100" step="1" value="0"><output id="eyeBlinkROut">0%</output></div>
- <div class="rigRow"><select id="eyeBlinkType" aria-label="Blink type"><option value="spontaneous">Spontaneous</option><option value="voluntary">Voluntary</option><option value="double">Double Blink</option><option value="slow">Slow Blink</option><option value="partial">Partial Blink</option><option value="wink_left">Wink Left</option><option value="wink_right">Wink Right</option><option value="reflexive">Reflexive</option></select><button id="eyeTriggerBlink">Blink</button></div>
- <div class="rigAmount"><label for="eyeSquint">Squint</label><input type="range" id="eyeSquint" min="0" max="100" step="1" value="0"><output id="eyeSquintOut">0%</output></div>
- <div class="between rigHead"><h2>Contact &amp; Diagnostics</h2></div>
- <p id="eyeCollisionDiag" class="sub">Collision diagnostics available after Eye Refinement.</p>
- <div class="rigAmount"><label for="eyeLidContact">Lid Contact</label><input type="range" id="eyeLidContact" min="0" max="100" step="1" value="85"><output id="eyeLidContactOut">85%</output></div>
- <div class="rigAmount"><label for="eyeTexCleanup">Skin Clean</label><input type="range" id="eyeTexCleanup" min="0" max="100" step="1" value="85"><output id="eyeTexCleanupOut">85%</output></div>
- <div class="rigRow checks"><label><input type="checkbox" id="eyeLashes" checked>3D Eyelashes</label><label><input type="checkbox" id="eyeMeniscus" checked>Tear Meniscus</label></div>
-</section>
-<section id="rigPane" hidden>
- <div class="between"><h1>부위 선택</h1><button class="quiet" id="rigReset"><i data-i="RotateCcw"></i>전체 초기화</button></div>
- <p>모델을 클릭하거나 목록에서 선택하세요.</p>
- <div class="rigRow"><select id="rigPart" aria-label="부위"></select><button id="rigFocus">확대</button></div>
- <div class="rigRow checks"><label><input type="checkbox" id="rigSolo">선택만 보기</label><label><input type="checkbox" id="rigBones">골격 표시</label></div>
- <div class="rigRow rigHead expressionHead">
-  <h2><label for="rigPreset">기본 표정</label></h2>
-  <select id="rigPreset" disabled>
-   <option value="neutral">무표정</option>
-   <option value="smile">미소</option>
-   <option value="wide_smile">활짝 웃기</option>
-   <option value="surprise">놀람</option>
-   <option value="frown">찡그리기</option>
-   <option value="squint">눈 가늘게 뜨기</option>
-   <option value="pucker">입술 내밀기</option>
-   <option value="wink_left">왼쪽 윙크</option>
-   <option value="wink_right">오른쪽 윙크</option>
-   <option value="blink">눈 감기</option>
-   <option value="smirk">한쪽 미소</option>
-   <option value="custom" disabled hidden>직접 조정</option>
-  </select>
- </div>
- <div class="rigAmount"><label for="rigStrength">표정 강도</label><input type="range" min="0" max="100" value="100" step="1" id="rigStrength" disabled><output id="rigStrengthOut" for="rigStrength">—</output></div>
- <div class="between" id="rigPresetError" role="status" hidden><small>기본 표정을 불러올 수 없습니다. 블렌드셰이프는 직접 조절할 수 있습니다.</small><button class="quiet" id="rigRetry">다시 시도</button></div>
- <div class="between rigHead"><h2>관절 회전</h2><small id="rigStats"></small></div>
- <div class="rigRow"><select id="rigBone" aria-label="회전 관절"></select><button id="rigRest">원위치</button></div>
- <div class="rotations"><label>X<input id="rigX" type="range" min="-180" max="180" value="0" step="1"><output id="rigXOut">0°</output></label><label>Y<input id="rigY" type="range" min="-180" max="180" value="0" step="1"><output id="rigYOut">0°</output></label><label>Z<input id="rigZ" type="range" min="-180" max="180" value="0" step="1"><output id="rigZOut">0°</output></label></div>
- <div class="between rigHead"><h2>블렌드셰이프</h2><small id="rigStats2"></small></div>
- <div class="rigRow"><select id="rigGroup" aria-label="채널 종류"></select><input type="search" id="rigSearch" placeholder="키 검색" aria-label="키 검색"></div>
- <select id="rigKey" aria-label="블렌드셰이프"></select>
- <label class="rigAmount">강도<input type="range" min="-3" max="3" value="0" step="0.01" id="rigValue"><output id="rigWeight">0.00</output><button id="rigZero">0</button></label>
- <p>이 모델에서 설정한 포즈와 키는 리깅 GLB에 저장됩니다. 모델을 바꾸거나 새로고침하면 초기화됩니다.</p>
- <button class="dark" id="rigSave"><i data-i="Download"></i>리깅 GLB 저장</button>
-</section>
-<div class="fields">
- <div class="between"><h1 id="modeHeading">전신 모델링</h1><button class="quiet" id="reset" title="입력 사진과 설정 지우기" aria-label="입력 사진과 설정 지우기"><i data-i="RotateCcw"></i>초기화</button></div>
- <div class="modes" aria-label="메시 종류"><button data-mode="combined" class="active" aria-pressed="true"><i data-i="PersonStanding"></i>전신+얼굴</button><button data-mode="face" aria-pressed="false"><i data-i="ScanFace"></i>얼굴</button></div>
- <section id="portrait" class="photoSet" hidden aria-label="얼굴 입력 사진">
-  <div class="between"><h2>얼굴 사진 <span id="faceCount"></span></h2><button hidden id="demo" class="quiet"><i data-i="Images"></i>예시 불러오기</button></div>
-  <p class="sub">정면 사진은 필수이며, 나머지 세 방향은 선택입니다.</p>
-  <div id="faceSlots"></div>
-  <p id="faceLegacy" role="status" hidden>이전 결과는 그대로 보관됩니다. 다시 생성할 때는 00·02·04·06 사진만 사용하며 기존 8방향 가중치는 적용되지 않습니다.</p>
- </section>
- <section id="bodyHistory" hidden>
-  <h2>이전 전신 작업</h2>
-  <p class="sub">저장된 결과를 확인하거나 리깅하고 내보낼 수 있습니다. 새 전신 메시는 전신+얼굴에서 생성하세요.</p>
-  <div class="fileGrid" id="bodyPhotos"></div>
-  <p class="sub" id="bodySettings"></p>
- </section>
- <section id="combined" class="photoSet" hidden></section>
- <section id="chestOption" hidden aria-labelledby="chestTitle">
-  <div class="between"><h2 id="chestTitle"><label for="chestRange">가슴 입체 보정</label></h2><output id="chestValue" for="chestRange">100%</output></div>
-  <input id="chestRange" type="range" min="0" max="100" value="100" step="1" aria-describedby="chestHint chestStatus">
-  <p id="chestHint">정면과 옆면에서 보이는 가슴의 폭과 깊이, 중앙과 아래쪽 곡선을 반영합니다. 가려진 부분은 추정하며 단서가 부족하면 기본 형태를 유지합니다.</p>
-  <p id="chestStatus" hidden></p>
- </section>
- <section id="identityOptions" hidden aria-labelledby="identityTitle">
-  <div class="between"><h2 id="identityTitle"><label for="identityRange">얼굴 형상 반영률</label></h2><output id="identityValue" for="identityRange">100%</output></div>
-  <input id="identityRange" type="range" min="0" max="100" step="1" value="100" aria-describedby="identityHint identityTiming">
-  <p id="identityHint">0%는 T자 기본 얼굴을 유지합니다. 100%는 GNM 추적점 729개를 이용해 얼굴을 사진에 최대한 맞춥니다. 가려진 점은 적게 반영합니다.</p>
-  <div class="profileChoice">
-   <label for="profileSide">형상 기준 측면</label>
-   <select id="profileSide" aria-describedby="profileHint profileResult profileLegacy identityTiming">
-    <option value="auto">자동(한쪽만)</option>
-    <option value="2">좌측 02</option>
-    <option value="6">우측 06</option>
-   </select>
-  </div>
-  <p id="profileHint">정면과 한쪽 옆모습으로 좌우 형상을 대칭으로 맞춥니다. 자동은 추적이 더 안정적인 쪽을 고릅니다.</p>
-  <p id="profileResult" role="status" hidden></p>
-  <p id="profileLegacy" hidden>기존 결과는 유지됩니다. 다시 생성할 때는 양쪽 옆모습 중 한쪽만 기준으로 삼아 형상이 달라질 수 있습니다.</p>
-  <div class="autoBlock">
-   <label><input id="earCheck" type="checkbox" checked aria-describedby="earHint identityTiming">귀 정밀 보정</label>
-   <p id="earHint">반영률과 별개로 기준 측면의 귀 굴곡을 양쪽에 대칭으로 적용합니다. 귀 텍스처는 각 방향 사진을 그대로 사용합니다.</p>
-  </div>
-  <p id="identityTiming">변경한 설정은 메시를 새로 생성할 때 적용됩니다.</p>
- </section>
- 
-</div>
-<div class="execute">
- <div class="autoBlock" id="skinOption" hidden>
-  <label><input id="skinCheck" type="checkbox" aria-describedby="skinHint">빈 곳에 주변 피부 채우기</label>
-  <small id="skinHint">팔 위아래처럼 잘 안 보이는 면을 보완합니다. 경계가 흐려질 수 있어요.</small>
- </div>
- <div class="autoBlock"><div class="between"><label for="autoCheck"><input type="checkbox" id="autoCheck" checked>자동 보정</label><button id="autoInfo" class="quiet" title="자동 보정 설명 및 검사 수치">보정 기준<i data-i="ChevronRight"></i></button></div></div>
- <div id="progress" hidden><div class="between"><b id="progressLabel"></b><span id="percent"></span></div><progress max="100" value="0"></progress></div>
- <button id="create" class="primary"><i data-i="Box"></i><span>메시 생성</span></button>
- <button id="cancel" hidden>생성 취소</button>
- <div id="modelTag">GNM v4.0 <em></em> 로컬 실행</div>
-</div>
-</aside>
-<section id="scene" aria-label="3D 미리보기">
- <div class="floor"></div>
- <div class="aperture" aria-hidden="true"></div>
- <div id="canvas"></div>
- <div class="viewbar">
-  <div class="material toolbar" aria-label="표면 표시 방식">
-   <button data-look="clay" class="selected"><span class="ball clay"></span>클레이</button>
-   <button data-look="texture"><span class="ball texture"></span>텍스처</button>
-   <button data-look="wire"><span class="ball wire"></span>와이어</button>
-  </div>
-  <div id="relief" hidden>
-   <div class="toolbar">
-    <button id="shadowToggle" aria-label="그림자 완화" title="그림자 완화 켜기" aria-pressed="false">
-     <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true">
-      <circle cx="12" cy="12" r="6"/><path fill="currentColor" stroke="none" d="M12 6a6 6 0 0 0 0 12Z"/><path d="M12 1v2m0 18v2M1 12h2m18 0h2M4.2 4.2l1.4 1.4m12.8 12.8 1.4 1.4M4.2 19.8l1.4-1.4M18.4 5.6l1.4-1.4"/>
-     </svg>
-     <span>그림자 완화</span>
-    </button>
-    <button id="shadowOptions" aria-label="그림자 완화 강도 조절" title="그림자 완화 강도 조절" aria-controls="shadowPanel" aria-expanded="false"><span></span><i data-i="ChevronDown"></i></button>
-   </div>
-   <section id="shadowPanel" aria-label="그림자 완화 설정" hidden>
-    <div class="between"><label for="shadowRange">그림자 완화</label><output id="shadowValue" for="shadowRange">0%</output></div>
-    <input type="range" id="shadowRange" min="0" max="100" step="1" value="0" aria-describedby="shadowHint">
-    <div class="between"><span>기본 조명</span><button id="shadowPreset">추천 53%</button><span>원본 색상</span></div>
-    <p id="shadowHint">미리보기 조명만 바뀝니다. 내보낸 파일에는 원본 텍스처가 유지됩니다.</p>
-   </section>
-  </div>
-  <button id="save" class="dark" aria-label="내보내기" aria-expanded="false"><i data-i="Download"></i><span>내보내기</span><i data-i="ChevronDown"></i></button>
- </div>
- <div id="downloads" class="popover" hidden><button data-export="rig"><i data-i="PersonStanding"></i><div>리깅 GLB<small>포즈 · 표정 · 스키닝 포함</small></div><i data-i="Download"></i></button><button data-export="glb"><i data-i="Box"></i><div>GLB<small>메시와 재질 · 텍스처 포함</small></div><i data-i="Download"></i></button><button data-export="obj"><i data-i="FileBox"></i><div>OBJ<small>편집용 메시 · 형상만</small></div><i data-i="Download"></i></button></div>
- <div id="titleplate"><div><span class="tag" id="kind">예시</span><strong id="modelTitle">얼굴 메시</strong></div><span id="dimensions"></span></div>
- <div class="tools toolbar" aria-label="카메라 도구">
-  <button id="fit" title="화면에 맞춤 (F)" aria-label="화면에 맞춤"><i data-i="Scan"></i></button>
-  <span class="line"></span><button id="plus" title="확대" aria-label="확대"><i data-i="Plus"></i></button>
-  <button id="scale" title="배율 초기화">100%</button>
-  <button id="minus" title="축소" aria-label="축소"><i data-i="Minus"></i></button>
-  <span class="line"></span><button id="spin" title="자동 회전" aria-label="자동 회전" aria-pressed="false"><i data-i="Orbit"></i></button>
- </div>
- <button id="expand" class="toolbar square" title="화면 넓히기" aria-label="화면 넓히기"><i data-i="Maximize2"></i></button>
- <div class="bottom">
-  <div class="directions toolbar" aria-label="시점"><button data-view="front">정면</button><button data-view="three" class="selected">사선</button><button data-view="left">좌측</button><button data-view="right">우측</button><button data-view="back">후면</button></div>
-  <div id="usage"><i data-i="Mouse"></i>드래그 회전<span>·</span>휠 확대<span>·</span>우클릭 이동</div>
- </div>
- <div class="axis" aria-hidden="true"><svg viewBox="0 0 78 78"><path d="M39 43V15" stroke="#438562"/><path d="M39 43 63 52" stroke="#df5b46"/><path d="M39 43 16 56" stroke="#527bc6"/><circle cx="39" cy="43" r="3.5" fill="#546069"/><text x="39" y="12" fill="#348256">Y</text><text x="69" y="57" fill="#d94b39">X</text><text x="10" y="61" fill="#4d70af">Z</text></svg></div>
- <div id="compareBox" class="toolbar" hidden><button data-compare="base">정면 기준</button><button class="selected" data-compare="model">보정 결과</button></div>
- <div id="message" role="status" aria-live="polite" hidden></div><div id="empty" hidden><i data-i="Box"></i><h2>3D 미리보기</h2><p id="emptyHint">정면 사진 한 장으로 시작할 수 있습니다.</p><div class="loadActions"><button id="createExample" class="primary" hidden>메시 생성</button><button id="addZip" class="toolbar" hidden><i data-i="Download"></i><span>ZIP 불러오기</span></button><button id="addPhotos" class="toolbar"><i data-i="ImagePlus"></i><span>사진 선택</span></button></div></div>
-</section>
-</main>
-<input id="zipInput" type="file" accept=".zip,application/zip,application/x-zip-compressed" hidden>
-<input id="folderInput" type="file" webkitdirectory multiple hidden>
-<input id="picker" type="file" multiple accept="image/png,image/jpeg,image/webp" hidden>
-<dialog id="modal" aria-labelledby="dialogTitle"><div class="dialogHead"><h2 id="dialogTitle"></h2><button class="square" id="dismiss" title="닫기" aria-label="닫기"><i data-i="X"></i></button></div><div id="dialogBody"></div></dialog>
-<div id="toast" role="status" aria-live="polite" hidden></div>
-<script src="/static/i18n.js"></script>
-</body></html>
+  <header class="topbar">
+    <div class="studioMark">
+      <a class="brand" href="/" aria-label="TENSORA 3D Studio" title="작업실 새로고침"><img src="/static/mark.svg" width="36"
+          height="36" alt=""><b>TENSORA<span> 3D Studio</span></b></a>
+      <div class="makerLine">
+        <a class="maker" href="https://github.com/DOGMA-Js/tensora-3d-studio" target="_blank" rel="noopener noreferrer"
+          referrerpolicy="no-referrer" title="GitHub · github.com/DOGMA-Js/tensora-3d-studio"
+          aria-label="CHIEFLEE · GitHub · DOGMA-Js/tensora-3d-studio">by <strong>CHIEFLEE</strong><svg
+            viewBox="0 0 12 12" width="10" height="10" fill="none" stroke="currentColor" stroke-width="1.5"
+            stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M2 10 10 2M3 2h7v7" />
+          </svg></a>
+        <a class="makerSupport" href="https://buymeacoffee.com/dogmajs" target="_blank" rel="noopener noreferrer"
+          referrerpolicy="no-referrer" title="CHIEFLEE 후원하기" aria-label="CHIEFLEE 후원하기"><svg viewBox="0 0 24 24"
+            width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"
+            aria-hidden="true">
+            <path
+              d="M20.7 5.8a5.5 5.5 0 0 0-7.8 0L12 6.7l-.9-.9a5.5 5.5 0 0 0-7.8 7.8L12 22l8.7-8.4a5.5 5.5 0 0 0 0-7.8Z" />
+          </svg><span>후원</span></a>
+      </div>
+    </div>
+    <nav><button id="studio" aria-label="작업실" class="nav-on"><i data-i="Box"></i>작업실</button><button id="past"
+        aria-label="작업 기록"><i data-i="History"></i>작업 기록<span id="hCount" hidden></span></button></nav>
+    <div class="system">
+      <button id="reviewOpen" aria-label="AI 편집" title="MCP 사본 편집과 검수"><i data-i="Sparkles"></i><b>AI 편집</b><span
+          id="reviewAlert" hidden></span></button>
+      <button id="conn" title="설정" aria-label="설정" aria-haspopup="dialog"><i data-i="Settings"></i><span>설정</span><span
+          class="led"></span><span id="connected" class="srOnly">로컬 연결 중</span></button>
+      <span class="divider"></span>
+      <button id="themeToggle" aria-label="다크 모드" aria-pressed="false" title="다크 모드로 전환">
+        <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.65"
+          stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path class="moonIcon" d="M20.8 13.3A9 9 0 0 1 10.7 3.2 9 9 0 1 0 20.8 13.3Z" />
+          <g class="sunIcon">
+            <circle cx="12" cy="12" r="4.3" />
+            <path
+              d="M12 1.5v2.2M12 20.3v2.2M1.5 12h2.2M20.3 12h2.2M4.58 4.58l1.56 1.56m11.72 11.72 1.56 1.56m0-14.84-1.56 1.56M6.14 17.86l-1.56 1.56" />
+          </g>
+        </svg>
+      </button>
+      <button id="photoGuide" title="사진 가이드" aria-label="사진 가이드" aria-haspopup="dialog"><i data-i="Camera"></i><span>사진
+          가이드</span></button>
+      <button id="help" title="사용 가이드" aria-label="사용 가이드"><i data-i="CircleHelp"></i><span>사용 가이드</span></button>
+    </div>
+  </header>
+  <main>
+    <aside>
+      <div id="workTabs"><button id="meshTab" aria-pressed="true"><i data-i="Box"></i>메시 생성</button><button
+          id="rigToggle" aria-pressed="false" disabled><i data-i="PersonStanding"></i><span id="rigTabLabel">부위 ·
+            리깅</span></button><button id="eyeToggle" aria-pressed="false" disabled><i data-i="Eye"></i><span>Eye
+            Refinement</span></button></div>
+      <section id="eyePane" hidden>
+        <div class="between">
+          <h1>Eye Refinement</h1><button class="quiet" id="eyeRevert" hidden>Revert</button>
+        </div>
+        <p id="eyeStatus" class="sub">Optional post-GNM ocular geometry, iris/sclera, pupil, lashes &amp; cornea
+          refinement.</p>
+        <div class="rigRow"><button class="primary" id="eyeApply">Apply Eye Refinement</button><button class="quiet"
+            id="eyeCompareBtn" hidden>Compare Before</button></div>
+        <div class="between rigHead">
+          <h2>Pupil &amp; Illumination</h2><label><input type="checkbox" id="eyeAutoPupil">Auto</label>
+        </div>
+        <div class="rigRow checks"><label><input type="checkbox" id="eyePupilLock" checked>Link L/R</label></div>
+        <div class="rigAmount"><label for="eyePupilL">Left Pupil</label><input type="range" id="eyePupilL" min="2.0"
+            max="8.0" step="0.1" value="3.6"><output id="eyePupilLOut">3.6 mm</output></div>
+        <div class="rigAmount"><label for="eyePupilR">Right Pupil</label><input type="range" id="eyePupilR" min="2.0"
+            max="8.0" step="0.1" value="3.6"><output id="eyePupilROut">3.6 mm</output></div>
+        <div class="rigAmount"><label for="eyeIllum">Scene Light</label><input type="range" id="eyeIllum" min="0"
+            max="100" step="1" value="50"><output id="eyeIllumOut">50%</output></div>
+        <div class="between rigHead">
+          <h2>Iris &amp; Sclera</h2>
+        </div>
+        <div class="rigAmount"><label for="eyeIrisDetail">Iris Detail</label><input type="range" id="eyeIrisDetail"
+            min="30" max="150" step="1" value="100"><output id="eyeIrisDetailOut">100%</output></div>
+        <div class="rigAmount"><label for="eyeIrisHue">Iris Hue</label><input type="range" id="eyeIrisHue" min="-180"
+            max="180" step="1" value="0"><output id="eyeIrisHueOut">0°</output></div>
+        <div class="rigAmount"><label for="eyeIrisSat">Iris Sat</label><input type="range" id="eyeIrisSat" min="30"
+            max="170" step="1" value="100"><output id="eyeIrisSatOut">100%</output></div>
+        <div class="rigAmount"><label for="eyeScleraVasc">Vessels</label><input type="range" id="eyeScleraVasc" min="0"
+            max="100" step="1" value="72"><output id="eyeScleraVascOut">72%</output></div>
+        <div class="rigAmount"><label for="eyeScleraRed">Redness</label><input type="range" id="eyeScleraRed" min="0"
+            max="100" step="1" value="35"><output id="eyeScleraRedOut">35%</output></div>
+        <div class="between rigHead">
+          <h2>Cornea &amp; Lighting</h2>
+        </div>
+        <div class="rigAmount"><label for="eyeCorneaRefl">Reflection</label><input type="range" id="eyeCorneaRefl"
+            min="0" max="150" step="1" value="100"><output id="eyeCorneaReflOut">100%</output></div>
+        <div class="rigAmount"><label for="eyeCorneaRefr">Refraction</label><input type="range" id="eyeCorneaRefr"
+            min="0" max="140" step="1" value="100"><output id="eyeCorneaRefrOut">100%</output></div>
+        <div class="rigAmount"><label for="eyeLightAz">Light Angle</label><input type="range" id="eyeLightAz" min="-120"
+            max="120" step="1" value="-44"><output id="eyeLightAzOut">-44°</output></div>
+        <div class="between rigHead">
+          <h2>Gaze &amp; Eyelids</h2>
+        </div>
+        <div class="rigRow checks"><label><input type="checkbox" id="eyeBinocular"
+              checked>Convergence</label><label><input type="checkbox" id="eyeLiveSaccades">Live Saccades</label></div>
+        <div class="rigRow checks"><label><input type="checkbox" id="eyeGazeFollow" checked>Gaze Lid
+            Follow</label><label><input type="checkbox" id="eyeAutoBlink">Natural Blinks</label></div>
+        <div class="rigAmount"><label for="eyeGazeYaw">Gaze H</label><input type="range" id="eyeGazeYaw" min="-32"
+            max="32" step="1" value="0"><output id="eyeGazeYawOut">0°</output></div>
+        <div class="rigAmount"><label for="eyeGazePitch">Gaze V</label><input type="range" id="eyeGazePitch" min="-22"
+            max="22" step="1" value="0"><output id="eyeGazePitchOut">0°</output></div>
+        <div class="rigAmount"><label for="eyeFocusDist">Fixation</label><input type="range" id="eyeFocusDist"
+            min="0.25" max="4.0" step="0.05" value="2.5"><output id="eyeFocusDistOut">2.50 m</output></div>
+        <div class="rigAmount"><label for="eyeBlink">Blink</label><input type="range" id="eyeBlink" min="0" max="100"
+            step="1" value="0"><output id="eyeBlinkOut">0%</output></div>
+        <div class="rigAmount"><label for="eyeBlinkL">Left Close</label><input type="range" id="eyeBlinkL" min="0"
+            max="100" step="1" value="0"><output id="eyeBlinkLOut">0%</output></div>
+        <div class="rigAmount"><label for="eyeBlinkR">Right Close</label><input type="range" id="eyeBlinkR" min="0"
+            max="100" step="1" value="0"><output id="eyeBlinkROut">0%</output></div>
+        <div class="rigRow"><select id="eyeBlinkType" aria-label="Blink type">
+            <option value="spontaneous">Spontaneous</option>
+            <option value="voluntary">Voluntary</option>
+            <option value="double">Double Blink</option>
+            <option value="slow">Slow Blink</option>
+            <option value="partial">Partial Blink</option>
+            <option value="wink_left">Wink Left</option>
+            <option value="wink_right">Wink Right</option>
+            <option value="reflexive">Reflexive</option>
+          </select><button id="eyeTriggerBlink">Blink</button></div>
+        <div class="rigAmount"><label for="eyeSquint">Squint</label><input type="range" id="eyeSquint" min="0" max="100"
+            step="1" value="0"><output id="eyeSquintOut">0%</output></div>
+        <div class="between rigHead">
+          <h2>Contact &amp; Diagnostics</h2>
+        </div>
+        <p id="eyeCollisionDiag" class="sub">Collision diagnostics available after Eye Refinement.</p>
+        <div class="rigAmount"><label for="eyeLidContact">Lid Contact</label><input type="range" id="eyeLidContact"
+            min="0" max="100" step="1" value="85"><output id="eyeLidContactOut">85%</output></div>
+        <div class="rigAmount"><label for="eyeTexCleanup">Skin Clean</label><input type="range" id="eyeTexCleanup"
+            min="0" max="100" step="1" value="85"><output id="eyeTexCleanupOut">85%</output></div>
+        <div class="rigRow checks"><label><input type="checkbox" id="eyeLashes" checked>3D
+            Eyelashes</label><label><input type="checkbox" id="eyeMeniscus" checked>Tear Meniscus</label></div>
+      </section>
+      <section id="rigPane" hidden>
+        <div class="between">
+          <h1>부위 선택</h1><button class="quiet" id="rigReset"><i data-i="RotateCcw"></i>전체 초기화</button>
+        </div>
+        <p>모델을 클릭하거나 목록에서 선택하세요.</p>
+        <div class="rigRow"><select id="rigPart" aria-label="부위"></select><button id="rigFocus">확대</button></div>
+        <div class="rigRow checks"><label><input type="checkbox" id="rigSolo">선택만 보기</label><label><input
+              type="checkbox" id="rigBones">골격 표시</label></div>
+        <div class="rigRow rigHead expressionHead">
+          <h2><label for="rigPreset">기본 표정</label></h2>
+          <select id="rigPreset" disabled>
+            <option value="neutral">무표정</option>
+            <option value="smile">미소</option>
+            <option value="wide_smile">활짝 웃기</option>
+            <option value="surprise">놀람</option>
+            <option value="frown">찡그리기</option>
+            <option value="squint">눈 가늘게 뜨기</option>
+            <option value="pucker">입술 내밀기</option>
+            <option value="wink_left">왼쪽 윙크</option>
+            <option value="wink_right">오른쪽 윙크</option>
+            <option value="blink">눈 감기</option>
+            <option value="smirk">한쪽 미소</option>
+            <option value="custom" disabled hidden>직접 조정</option>
+          </select>
+        </div>
+        <div class="rigAmount"><label for="rigStrength">표정 강도</label><input type="range" min="0" max="100" value="100"
+            step="1" id="rigStrength" disabled><output id="rigStrengthOut" for="rigStrength">—</output></div>
+        <div class="between" id="rigPresetError" role="status" hidden><small>기본 표정을 불러올 수 없습니다. 블렌드셰이프는 직접 조절할 수
+            있습니다.</small><button class="quiet" id="rigRetry">다시 시도</button></div>
+        <div class="between rigHead">
+          <h2>관절 회전</h2><small id="rigStats"></small>
+        </div>
+        <div class="rigRow"><select id="rigBone" aria-label="회전 관절"></select><button id="rigRest">원위치</button></div>
+        <div class="rotations"><label>X<input id="rigX" type="range" min="-180" max="180" value="0" step="1"><output
+              id="rigXOut">0°</output></label><label>Y<input id="rigY" type="range" min="-180" max="180" value="0"
+              step="1"><output id="rigYOut">0°</output></label><label>Z<input id="rigZ" type="range" min="-180"
+              max="180" value="0" step="1"><output id="rigZOut">0°</output></label></div>
+        <div class="between rigHead">
+          <h2>블렌드셰이프</h2><small id="rigStats2"></small>
+        </div>
+        <div class="rigRow"><select id="rigGroup" aria-label="채널 종류"></select><input type="search" id="rigSearch"
+            placeholder="키 검색" aria-label="키 검색"></div>
+        <select id="rigKey" aria-label="블렌드셰이프"></select>
+        <label class="rigAmount">강도<input type="range" min="-3" max="3" value="0" step="0.01" id="rigValue"><output
+            id="rigWeight">0.00</output><button id="rigZero">0</button></label>
+        <p>이 모델에서 설정한 포즈와 키는 리깅 GLB에 저장됩니다. 모델을 바꾸거나 새로고침하면 초기화됩니다.</p>
+        <button class="dark" id="rigSave"><i data-i="Download"></i>리깅 GLB 저장</button>
+      </section>
+      <div class="fields">
+        <div class="between">
+          <h1 id="modeHeading">전신 모델링</h1><button class="quiet" id="reset" title="입력 사진과 설정 지우기"
+            aria-label="입력 사진과 설정 지우기"><i data-i="RotateCcw"></i>초기화</button>
+        </div>
+        <div class="modes" aria-label="메시 종류"><button data-mode="combined" class="active" aria-pressed="true"><i
+              data-i="PersonStanding"></i>전신+얼굴</button><button data-mode="face" aria-pressed="false"><i
+              data-i="ScanFace"></i>얼굴</button></div>
+        <section id="portrait" class="photoSet" hidden aria-label="얼굴 입력 사진">
+          <div class="between">
+            <h2>얼굴 사진 <span id="faceCount"></span></h2><button hidden id="demo" class="quiet"><i data-i="Images"></i>예시
+              불러오기</button>
+          </div>
+          <p class="sub">정면 사진은 필수이며, 나머지 세 방향은 선택입니다.</p>
+          <div id="faceSlots"></div>
+          <p id="faceLegacy" role="status" hidden>이전 결과는 그대로 보관됩니다. 다시 생성할 때는 00·02·04·06 사진만 사용하며 기존 8방향 가중치는 적용되지
+            않습니다.</p>
+        </section>
+        <section id="bodyHistory" hidden>
+          <h2>이전 전신 작업</h2>
+          <p class="sub">저장된 결과를 확인하거나 리깅하고 내보낼 수 있습니다. 새 전신 메시는 전신+얼굴에서 생성하세요.</p>
+          <div class="fileGrid" id="bodyPhotos"></div>
+          <p class="sub" id="bodySettings"></p>
+        </section>
+        <section id="combined" class="photoSet" hidden></section>
+        <section id="chestOption" hidden aria-labelledby="chestTitle">
+          <div class="between">
+            <h2 id="chestTitle"><label for="chestRange">가슴 입체 보정</label></h2><output id="chestValue"
+              for="chestRange">100%</output>
+          </div>
+          <input id="chestRange" type="range" min="0" max="100" value="100" step="1"
+            aria-describedby="chestHint chestStatus">
+          <p id="chestHint">정면과 옆면에서 보이는 가슴의 폭과 깊이, 중앙과 아래쪽 곡선을 반영합니다. 가려진 부분은 추정하며 단서가 부족하면 기본 형태를 유지합니다.</p>
+          <p id="chestStatus" hidden></p>
+        </section>
+        <section id="identityOptions" hidden aria-labelledby="identityTitle">
+          <div class="between">
+            <h2 id="identityTitle"><label for="identityRange">얼굴 형상 반영률</label></h2><output id="identityValue"
+              for="identityRange">100%</output>
+          </div>
+          <input id="identityRange" type="range" min="0" max="100" step="1" value="100"
+            aria-describedby="identityHint identityTiming">
+          <p id="identityHint">0%는 T자 기본 얼굴을 유지합니다. 100%는 GNM 추적점 729개를 이용해 얼굴을 사진에 최대한 맞춥니다. 가려진 점은 적게 반영합니다.</p>
+          <div class="profileChoice">
+            <label for="profileSide">형상 기준 측면</label>
+            <select id="profileSide" aria-describedby="profileHint profileResult profileLegacy identityTiming">
+              <option value="auto">자동(한쪽만)</option>
+              <option value="2">좌측 02</option>
+              <option value="6">우측 06</option>
+            </select>
+          </div>
+          <p id="profileHint">정면과 한쪽 옆모습으로 좌우 형상을 대칭으로 맞춥니다. 자동은 추적이 더 안정적인 쪽을 고릅니다.</p>
+          <p id="profileResult" role="status" hidden></p>
+          <p id="profileLegacy" hidden>기존 결과는 유지됩니다. 다시 생성할 때는 양쪽 옆모습 중 한쪽만 기준으로 삼아 형상이 달라질 수 있습니다.</p>
+          <div class="autoBlock">
+            <label><input id="earCheck" type="checkbox" checked aria-describedby="earHint identityTiming">귀 정밀
+              보정</label>
+            <p id="earHint">반영률과 별개로 기준 측면의 귀 굴곡을 양쪽에 대칭으로 적용합니다. 귀 텍스처는 각 방향 사진을 그대로 사용합니다.</p>
+          </div>
+          <p id="identityTiming">변경한 설정은 메시를 새로 생성할 때 적용됩니다.</p>
+        </section>
+
+      </div>
+      <div class="execute">
+        <div class="autoBlock" id="skinOption" hidden>
+          <label><input id="skinCheck" type="checkbox" aria-describedby="skinHint">빈 곳에 주변 피부 채우기</label>
+          <small id="skinHint">팔 위아래처럼 잘 안 보이는 면을 보완합니다. 경계가 흐려질 수 있어요.</small>
+        </div>
+        <div class="autoBlock">
+          <div class="between"><label for="autoCheck"><input type="checkbox" id="autoCheck" checked>자동 보정</label><button
+              id="autoInfo" class="quiet" title="자동 보정 설명 및 검사 수치">보정 기준<i data-i="ChevronRight"></i></button></div>
+        </div>
+        <div id="progress" hidden>
+          <div class="between"><b id="progressLabel"></b><span id="percent"></span></div><progress max="100"
+            value="0"></progress>
+        </div>
+        <button id="create" class="primary"><i data-i="Box"></i><span>메시 생성</span></button>
+        <button id="cancel" hidden>생성 취소</button>
+        <div id="modelTag">GNM v4.0 <em></em> 로컬 실행</div>
+      </div>
+    </aside>
+    <section id="scene" aria-label="3D 미리보기">
+      <div class="floor"></div>
+      <div class="aperture" aria-hidden="true"></div>
+      <div id="canvas"></div>
+      <div class="viewbar">
+        <div class="material toolbar" aria-label="표면 표시 방식">
+          <button data-look="clay" class="selected"><span class="ball clay"></span>클레이</button>
+          <button data-look="texture"><span class="ball texture"></span>텍스처</button>
+          <button data-look="wire"><span class="ball wire"></span>와이어</button>
+        </div>
+        <div id="relief" hidden>
+          <div class="toolbar">
+            <button id="shadowToggle" aria-label="그림자 완화" title="그림자 완화 켜기" aria-pressed="false">
+              <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.7"
+                stroke-linecap="round" aria-hidden="true">
+                <circle cx="12" cy="12" r="6" />
+                <path fill="currentColor" stroke="none" d="M12 6a6 6 0 0 0 0 12Z" />
+                <path
+                  d="M12 1v2m0 18v2M1 12h2m18 0h2M4.2 4.2l1.4 1.4m12.8 12.8 1.4 1.4M4.2 19.8l1.4-1.4M18.4 5.6l1.4-1.4" />
+              </svg>
+              <span>그림자 완화</span>
+            </button>
+            <button id="shadowOptions" aria-label="그림자 완화 강도 조절" title="그림자 완화 강도 조절" aria-controls="shadowPanel"
+              aria-expanded="false"><span></span><i data-i="ChevronDown"></i></button>
+          </div>
+          <section id="shadowPanel" aria-label="그림자 완화 설정" hidden>
+            <div class="between"><label for="shadowRange">그림자 완화</label><output id="shadowValue"
+                for="shadowRange">0%</output></div>
+            <input type="range" id="shadowRange" min="0" max="100" step="1" value="0" aria-describedby="shadowHint">
+            <div class="between"><span>기본 조명</span><button id="shadowPreset">추천 53%</button><span>원본 색상</span></div>
+            <p id="shadowHint">미리보기 조명만 바뀝니다. 내보낸 파일에는 원본 텍스처가 유지됩니다.</p>
+          </section>
+        </div>
+        <button id="save" class="dark" aria-label="내보내기" aria-expanded="false"><i
+            data-i="Download"></i><span>내보내기</span><i data-i="ChevronDown"></i></button>
+      </div>
+      <div id="downloads" class="popover" hidden><button data-export="rig"><i data-i="PersonStanding"></i>
+          <div>리깅 GLB<small>포즈 · 표정 · 스키닝 포함</small></div><i data-i="Download"></i>
+        </button><button data-export="glb"><i data-i="Box"></i>
+          <div>GLB<small>메시와 재질 · 텍스처 포함</small></div><i data-i="Download"></i>
+        </button><button data-export="obj"><i data-i="FileBox"></i>
+          <div>OBJ<small>편집용 메시 · 형상만</small></div><i data-i="Download"></i>
+        </button></div>
+      <div id="titleplate">
+        <div><span class="tag" id="kind">예시</span><strong id="modelTitle">얼굴 메시</strong></div><span
+          id="dimensions"></span>
+      </div>
+      <div class="tools toolbar" aria-label="카메라 도구">
+        <button id="fit" title="화면에 맞춤 (F)" aria-label="화면에 맞춤"><i data-i="Scan"></i></button>
+        <span class="line"></span><button id="plus" title="확대" aria-label="확대"><i data-i="Plus"></i></button>
+        <button id="scale" title="배율 초기화">100%</button>
+        <button id="minus" title="축소" aria-label="축소"><i data-i="Minus"></i></button>
+        <span class="line"></span><button id="spin" title="자동 회전" aria-label="자동 회전" aria-pressed="false"><i
+            data-i="Orbit"></i></button>
+      </div>
+      <button id="expand" class="toolbar square" title="화면 넓히기" aria-label="화면 넓히기"><i data-i="Maximize2"></i></button>
+      <div class="bottom">
+        <div class="directions toolbar" aria-label="시점"><button data-view="front">정면</button><button data-view="three"
+            class="selected">사선</button><button data-view="left">좌측</button><button data-view="right">우측</button><button
+            data-view="back">후면</button></div>
+        <div id="usage"><i data-i="Mouse"></i>드래그 회전<span>·</span>휠 확대<span>·</span>우클릭 이동</div>
+      </div>
+      <div class="axis" aria-hidden="true"><svg viewBox="0 0 78 78">
+          <path d="M39 43V15" stroke="#438562" />
+          <path d="M39 43 63 52" stroke="#df5b46" />
+          <path d="M39 43 16 56" stroke="#527bc6" />
+          <circle cx="39" cy="43" r="3.5" fill="#546069" /><text x="39" y="12" fill="#348256">Y</text><text x="69"
+            y="57" fill="#d94b39">X</text><text x="10" y="61" fill="#4d70af">Z</text>
+        </svg></div>
+      <div id="compareBox" class="toolbar" hidden><button data-compare="base">정면 기준</button><button class="selected"
+          data-compare="model">보정 결과</button></div>
+      <div id="message" role="status" aria-live="polite" hidden></div>
+      <div id="empty" hidden><i data-i="Box"></i>
+        <h2>3D 미리보기</h2>
+        <p id="emptyHint">정면 사진 한 장으로 시작할 수 있습니다.</p>
+        <div class="loadActions"><button id="createExample" class="primary" hidden>메시 생성</button><button id="addZip"
+            class="toolbar" hidden><i data-i="Download"></i><span>ZIP 불러오기</span></button><button id="addPhotos"
+            class="toolbar"><i data-i="ImagePlus"></i><span>사진 선택</span></button></div>
+      </div>
+    </section>
+  </main>
+  <input id="zipInput" type="file" accept=".zip,application/zip,application/x-zip-compressed" hidden>
+  <input id="folderInput" type="file" webkitdirectory multiple hidden>
+  <input id="picker" type="file" multiple accept="image/png,image/jpeg,image/webp" hidden>
+  <dialog id="modal" aria-labelledby="dialogTitle">
+    <div class="dialogHead">
+      <h2 id="dialogTitle"></h2><button class="square" id="dismiss" title="닫기" aria-label="닫기"><i
+          data-i="X"></i></button>
+    </div>
+    <div id="dialogBody"></div>
+  </dialog>
+  <div id="toast" role="status" aria-live="polite" hidden></div>
+  <script src="/static/i18n.js"></script>
+</body>
+
+</html>

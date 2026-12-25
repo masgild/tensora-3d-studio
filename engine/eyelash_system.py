@@ -55,6 +55,8 @@ class CharacterLashProfile:
     lash_rgb: tuple[float, float, float] = (0.055, 0.045, 0.040)
     tip_opacity: float = 0.65
     style_label: str = "natural"          # natural, fine_fair, mascara_lush, dramatic_winged
+    # Reference-measured 5-station relative upper lash length envelope along margin [medial -> lateral]
+    ref_length_profile: tuple[float, ...] = (0.34, 0.72, 0.96, 1.12, 0.88)
 
     def to_dict(self) -> dict[str, Any]:
         d = asdict(self)
@@ -107,34 +109,79 @@ def audit_and_fit_character_lashes(
                     pts2d = gd["vertices2d"].astype(np.float64)
                 luma = 0.299 * rgb[:, :, 0] + 0.587 * rgb[:, :, 1] + 0.114 * rgb[:, :, 2]
 
-                # Compare upper lid lashline band vs lateral wing vs upper lid skin vs brow color
-                wing_darks = []
-                mid_darks = []
+                # Compare upper lid lashline band, per-station reference lash silhouette, lateral wing & brow color
+                wing_scores = []
+                mid_abs_scores = []
+                fringe_scores = []
                 brow_cols = []
+                lash_band_cols = []
+                station_profiles = []
                 for side in ("left", "right"):
                     up_2d = pts2d[topo.upper_lid_rim[side]]
                     lat_2d = pts2d[topo.lateral_canthus_vid[side]]
                     med_2d = pts2d[topo.medial_canthus_vid[side]]
                     eye_w_px = max(float(np.linalg.norm(lat_2d - med_2d)), 8.0)
 
-                    # Mid-lid lashline darkness
+                    # Measure actual dark lash fringe height at 5 stations along upper margin [0.15, 0.35, 0.55, 0.75, 0.90]
+                    t_u = np.linspace(0.0, 1.0, len(up_2d))
+                    st_u = [0.15, 0.35, 0.55, 0.75, 0.90]
+                    st_heights = []
+                    for u_st in st_u:
+                        px_st = float(np.interp(u_st, t_u, up_2d[:, 0]))
+                        py_st = float(np.interp(u_st, t_u, up_2d[:, 1]))
+                        ix = int(np.clip(round(px_st), 3, w - 4))
+                        iy = int(np.clip(round(py_st), 3, h - 4))
+                        # Reference skin brightness ~0.26 * eye_w above margin
+                        sy = int(np.clip(round(py_st - eye_w_px * 0.26), 2, h - 3))
+                        sk_l = float(np.median(luma[max(0, sy - 2) : sy + 3, max(0, ix - 3) : ix + 4]))
+                        # Walk upward from margin up to 0.26 * eye_w counting truly dark lash pixels
+                        max_scan = max(4, int(round(eye_w_px * 0.26)))
+                        y_lo = max(0, iy - max_scan)
+                        col_strip = luma[y_lo : iy + 1, max(0, ix - 2) : ix + 3]
+                        thresh = min(0.24, sk_l - 0.18)
+                        dark_rows = np.mean(col_strip < thresh, axis=1)
+                        # Furthest dark pixel upward from margin = visible lash fringe reach
+                        dark_idx = np.flatnonzero(dark_rows > 0.25)
+                        reach = float((len(dark_rows) - 1 - dark_idx[0]) / max(max_scan, 1)) if len(dark_idx) else 0.12
+                        st_heights.append(reach)
+                    station_profiles.append(st_heights)
+
+                    # Mid-lid lashline darkness, dark fringe coverage & actual reference lash pigment RGB
                     mid_pt = up_2d[len(up_2d) // 2]
                     mx, my = int(np.clip(round(mid_pt[0]), 4, w - 5)), int(np.clip(round(mid_pt[1]), 4, h - 5))
                     skin_y = int(np.clip(round(mid_pt[1] - eye_w_px * 0.28), 2, h - 3))
                     skin_l = float(np.median(luma[max(0, skin_y - 2) : skin_y + 3, max(0, mx - 4) : mx + 5]))
-                    lash_patch = luma[max(0, my - int(eye_w_px * 0.08)) : my + 2, max(0, mx - int(eye_w_px * 0.22)) : mx + int(eye_w_px * 0.22)]
+                    y0_p, y1_p = max(0, my - int(eye_w_px * 0.10)), min(h, my + 2)
+                    x0_p, x1_p = max(0, mx - int(eye_w_px * 0.26)), min(w, mx + int(eye_w_px * 0.26))
+                    lash_patch = luma[y0_p:y1_p, x0_p:x1_p]
+                    lash_rgb_patch = rgb[y0_p:y1_p, x0_p:x1_p]
                     if lash_patch.size:
-                        mid_darks.append(float(np.clip((skin_l - float(np.percentile(lash_patch, 20))) / max(skin_l, 0.2), 0.0, 1.0)))
+                        p15 = float(np.percentile(lash_patch, 15))
+                        mid_abs_scores.append(float(np.clip((0.26 - p15) / 0.20, 0.0, 1.0)))
+                        dark_px = lash_rgb_patch[lash_patch <= p15 + 0.02]
+                        if len(dark_px):
+                            lash_band_cols.append(np.median(dark_px, axis=0))
 
-                    # Lateral corner eyeliner/wing darkness
+                    y_fr = max(0, my - int(eye_w_px * 0.28))
+                    strip_fr = luma[y_fr : my + 1, max(0, mx - int(eye_w_px * 0.22)) : min(w, mx + int(eye_w_px * 0.22))]
+                    if strip_fr.size:
+                        dark_frac = float((strip_fr < min(0.24, skin_l - 0.20)).mean())
+                        fringe_scores.append(float(np.clip((dark_frac - 0.04) / 0.18, 0.0, 1.0)))
+
+                    # Lateral corner eyeliner/wing darkness (requires truly dark ink vs local cheek skin!)
                     dir_lat = (lat_2d - med_2d) / eye_w_px
-                    wing_pt = lat_2d + dir_lat * (eye_w_px * 0.10) - np.array([0.0, eye_w_px * 0.04])
+                    wing_pt = lat_2d + dir_lat * (eye_w_px * 0.14) - np.array([0.0, eye_w_px * 0.05])
                     wx, wy = int(np.clip(round(wing_pt[0]), 3, w - 4)), int(np.clip(round(wing_pt[1]), 3, h - 4))
                     w_patch = luma[max(0, wy - 3) : wy + 4, max(0, wx - 4) : wx + 5]
+                    wref_y = int(np.clip(round(wing_pt[1] + eye_w_px * 0.18), 2, h - 3))
+                    wref_l = float(np.median(luma[max(0, wref_y - 3) : wref_y + 4, max(0, wx - 4) : wx + 5]))
                     if w_patch.size:
-                        wing_darks.append(float(np.clip((skin_l - float(np.percentile(w_patch, 15))) / max(skin_l, 0.2), 0.0, 1.0)))
+                        wp10 = float(np.percentile(w_patch, 10))
+                        w_abs = float(np.clip((0.18 - wp10) / 0.12, 0.0, 1.0))
+                        w_rel = float(np.clip((wref_l - wp10 - 0.10) / 0.20, 0.0, 1.0))
+                        wing_scores.append(float(np.clip(w_abs * (0.45 + 0.55 * w_rel), 0.0, 1.0)))
 
-                    # Sample eyebrow pigmentation so lash color harmonizes naturally with character's hair!
+                    # Sample eyebrow pigmentation as secondary natural hair-color anchor
                     brow_ids = np.flatnonzero(topo.groups[f"{side}_brow_region"])
                     if len(brow_ids):
                         b2d = pts2d[brow_ids]
@@ -146,20 +193,39 @@ def audit_and_fit_character_lashes(
                         if len(dark_b):
                             brow_cols.append(np.median(dark_b, axis=0))
 
-                if mid_darks:
-                    m_dark = float(np.mean(mid_darks))
-                    w_dark = float(np.mean(wing_darks)) if wing_darks else 0.0
-                    eyeliner_score = float(np.clip((w_dark - 0.22) * 1.45, 0.0, 1.0))
-                    mascara_score = float(np.clip((m_dark - 0.35) * 1.25, 0.08, 0.88))
-                    lateral_flare = float(np.clip(0.14 + 0.36 * eyeliner_score + 0.20 * mascara_score, 0.10, 0.62))
+                if mid_abs_scores:
+                    m_abs = float(np.mean(mid_abs_scores))
+                    f_sc = float(np.mean(fringe_scores)) if fringe_scores else m_abs * 0.6
+                    eyeliner_score = float(np.mean(wing_scores)) if wing_scores else 0.0
+                    mascara_score = float(np.clip(0.55 * f_sc + 0.45 * m_abs, 0.04, 0.95))
+                    lateral_flare = float(np.clip(0.14 + 0.42 * eyeliner_score + 0.20 * mascara_score, 0.10, 0.68))
 
-                if brow_cols:
-                    b_med = np.mean(brow_cols, axis=0)
-                    b_luma = float(0.299 * b_med[0] + 0.587 * b_med[1] + 0.114 * b_med[2])
-                    # Darken brow tone slightly for lashes, keeping warm brown/taupe hue for fair characters!
-                    dark_gain = 0.36 if mascara_score > 0.45 else 0.48
-                    c = np.clip(b_med * dark_gain, 0.018, 0.24)
+                # Blend reference-measured lash silhouette with anatomical prior so 3D lashes match photo shape!
+                ref_prof = (0.34, 0.72, 0.96, 1.12, 0.88)
+                if station_profiles:
+                    mean_st = np.mean(station_profiles, axis=0)
+                    st_max = max(float(mean_st.max()), 0.15)
+                    norm_st = np.clip(mean_st / st_max, 0.25, 1.15)
+                    anat_prior = np.array([0.32, 0.72, 0.96, 1.12, 0.86], dtype=np.float64)
+                    blended = 0.45 * norm_st + 0.55 * anat_prior
+                    # Keep medial strictly shorter than central-lateral
+                    blended[0] = min(blended[0], 0.42)
+                    ref_prof = tuple(round(float(x), 3) for x in blended)
+
+                # Prioritize DIRECTLY SAMPLED lashline pigment RGB (so mascara/obsidian lashes match photo!)
+                if lash_band_cols:
+                    l_med = np.mean(lash_band_cols, axis=0)
+                    l_luma = float(0.299 * l_med[0] + 0.587 * l_med[1] + 0.114 * l_med[2])
+                    if brow_cols:
+                        b_med = np.mean(brow_cols, axis=0) * 0.34
+                        # Heavy mascara uses dark lash band directly; lighter natural lashes blend with brow hue
+                        w_m = 0.85 if (mascara_score > 0.42 or l_luma < 0.14) else 0.58
+                        l_scale = 0.32 if mascara_score > 0.45 else 0.46
+                        c = np.clip(w_m * (l_med * l_scale) + (1.0 - w_m) * b_med, 0.008, 0.13)
+                    else:
+                        c = np.clip(l_med * 0.38, 0.008, 0.13)
                     lash_rgb = (float(c[0]), float(c[1]), float(c[2]))
+                    b_luma = float(0.299 * np.mean(brow_cols, axis=0)[0] + 0.587 * np.mean(brow_cols, axis=0)[1] + 0.114 * np.mean(brow_cols, axis=0)[2]) if brow_cols else l_luma
                     if eyeliner_score > 0.45:
                         style = "dramatic_winged"
                     elif mascara_score > 0.45:
@@ -168,21 +234,25 @@ def audit_and_fit_character_lashes(
                         style = "fine_fair"
                     else:
                         style = "natural"
+                elif brow_cols:
+                    b_med = np.mean(brow_cols, axis=0)
+                    c = np.clip(b_med * 0.36, 0.012, 0.16)
+                    lash_rgb = (float(c[0]), float(c[1]), float(c[2]))
+    else:
+        ref_prof = (0.34, 0.72, 0.96, 1.12, 0.88)
 
     # Character-adapted strand counts, length, root thickness & curl (never identical across characters!)
-    # Distinguish bare natural dark lashes (e.g. Example A male: low wing/eyeliner, compact fringe)
-    # from lush mascaraed/winged lashes (e.g. Example B/C female: taller lash fringe + eyeliner wing)
     cosmetic_boost = 0.65 * eyeliner_score + 0.35 * max(0.0, mascara_score - 0.35)
-    base_upper = 70 + 30 * avg_density + 32 * cosmetic_boost
-    base_lower = 30 + 14 * avg_density + 16 * cosmetic_boost
-    upper_count = int(np.clip(round(base_upper * density_scale), 58, 138))
-    lower_count = int(np.clip(round(base_lower * density_scale), 24, 62))
+    base_upper = 92 + 34 * avg_density + 42 * cosmetic_boost
+    base_lower = 38 + 16 * avg_density + 18 * cosmetic_boost
+    upper_count = int(np.clip(round(base_upper * density_scale), 76, 158))
+    lower_count = int(np.clip(round(base_lower * density_scale), 30, 68))
 
-    # Bare natural lashes ~6.0-7.2 mm; lush mascara/winged lashes ~8.2-9.6 mm
-    upper_len = float(np.clip((5.8 + 1.4 * avg_density + 2.4 * cosmetic_boost) * length_scale, 5.2, 9.8))
-    lower_len = float(np.clip(upper_len * (0.42 + 0.08 * cosmetic_boost), 2.3, 4.6))
-    thick_root = float(np.clip((0.044 + 0.024 * cosmetic_boost) * (0.90 if style == "fine_fair" else 1.0), 0.040, 0.072))
-    curv = float(np.clip((0.56 + 0.48 * cosmetic_boost + 0.14 * avg_density) * curl_scale, 0.45, 1.25))
+    # Bare natural lashes ~6.0-7.2 mm; lush mascara/winged lashes ~8.6-10.2 mm
+    upper_len = float(np.clip((6.0 + 1.4 * avg_density + 2.7 * cosmetic_boost) * length_scale, 5.4, 10.2))
+    lower_len = float(np.clip(upper_len * (0.42 + 0.08 * cosmetic_boost), 2.5, 4.8))
+    thick_root = float(np.clip((0.078 + 0.044 * cosmetic_boost) * (0.86 if style == "fine_fair" else 1.0), 0.068, 0.128))
+    curv = float(np.clip((0.64 + 0.48 * cosmetic_boost + 0.14 * avg_density) * curl_scale, 0.48, 1.32))
 
     profile = CharacterLashProfile(
         existing_geometry_status="projected_photo_only",
@@ -196,8 +266,9 @@ def audit_and_fit_character_lashes(
         lateral_cat_eye=round(lateral_flare, 3),
         eyeliner_detected=round(eyeliner_score, 3),
         lash_rgb=lash_rgb,
-        tip_opacity=0.68 if mascara_score > 0.45 else 0.55,
+        tip_opacity=0.72 if mascara_score > 0.45 else 0.58,
         style_label=style,
+        ref_length_profile=ref_prof if "ref_prof" in locals() else (0.34, 0.72, 0.96, 1.12, 0.88),
     )
     audit = {
         "native_gnm_lash_geometry_present": False,
@@ -429,6 +500,14 @@ def build_anatomical_eyelash_rig(
             (True, topo.upper_lid_rim[side], profile.upper_count_per_eye, profile.upper_length_mm),
             (False, topo.lower_lid_rim[side], profile.lower_count_per_eye, profile.lower_length_mm),
         ):
+            # Restrict supporting triangles STRICTLY to the immediate 1-ring of outer skin triangles
+            # touching this eyelid's true anatomical margin so NO lash root ever snaps onto upper crease skin!
+            rim_v_mask = np.zeros(len(head_m), dtype=bool)
+            rim_v_mask[rim_ids] = True
+            lid_cand_tris = np.flatnonzero(outer_skin_tri_mask & rim_v_mask[tris].any(1))
+            if len(lid_cand_tris) == 0:
+                lid_cand_tris = cand_tris
+
             rim_pts = v_mm[rim_ids]
             t_orig = np.linspace(0.0, 1.0, len(rim_pts))
 
@@ -452,11 +531,11 @@ def build_anatomical_eyelash_rig(
                 margin_tan = p_next - p_prev
                 margin_tan /= max(float(np.linalg.norm(margin_tan)), 1e-8)
 
-                # Natural staggered 2-row lash root offset right on the anterior outer eyelid skin!
-                row_j = float(rng.uniform(0.05, 0.45)) if is_upper else float(rng.uniform(0.05, 0.35))
-                root_query_mm = p_rim + np.array([0.0, row_j if is_upper else -row_j, 0.12])
+                # Natural staggered lash root right on the anterior outer eyelid margin 1-ring!
+                row_j = float(rng.uniform(0.02, 0.16)) if is_upper else float(rng.uniform(0.02, 0.14))
+                root_query_mm = p_rim + np.array([0.0, row_j if is_upper else -row_j, 0.24])
                 tid, bary, exact_root_m = _find_supporting_eyelid_triangle(
-                    root_query_mm / 1000.0, head_m, tris, cand_tris
+                    root_query_mm / 1000.0, head_m, tris, lid_cand_tris
                 )
                 exact_root_mm = exact_root_m * 1000.0
 
@@ -464,17 +543,26 @@ def build_anatomical_eyelash_rig(
                 ia, ib, ic = tris[tid]
                 frame0 = _triangle_frame(head_m[ia], head_m[ib], head_m[ic], ref_tangent=margin_tan)
 
-                # Anatomical length variation: noticeably shorter & finer medially (~0.30),
-                # peaking central-laterally (~1.05..1.25) with character-specific lateral flare
+                # Reference-matched anatomical length variation along eyelid margin [medial -> lateral]
                 if is_upper:
-                    len_env = (
-                        0.26
-                        + 0.72 * math.sin(math.pi * (u ** 0.86))
-                        + (0.16 + 0.24 * profile.lateral_cat_eye) * math.exp(-((u - 0.78) / 0.16) ** 2)
-                    )
+                    st_u = np.array([0.15, 0.35, 0.55, 0.75, 0.90], dtype=np.float64)
+                    st_v = np.asarray(profile.ref_length_profile, dtype=np.float64)
+                    len_env = float(np.interp(u, st_u, st_v))
+                    # Soft taper right near the innermost & outermost corners
+                    if u < 0.15:
+                        len_env *= 0.72 + 0.28 * (u / 0.15)
+                    elif u > 0.90:
+                        len_env *= 1.0 - 0.22 * ((u - 0.90) / 0.10)
+                    # Add natural 3-row staggered length layering (inner root row shorter for fuller base)
+                    row_layer = i_l % 3
+                    if row_layer == 0:
+                        len_env *= 0.84
+                    elif row_layer == 2:
+                        len_env *= 1.08
+                    length_mm = float(max(3.8, len_base * len_env * rng.uniform(0.84, 1.18)))
                 else:
-                    len_env = 0.32 + 0.66 * math.sin(math.pi * u)
-                length_mm = float(len_base * len_env * rng.uniform(0.78, 1.22))
+                    len_env = 0.38 + 0.62 * math.sin(math.pi * u)
+                    length_mm = float(max(2.6, len_base * len_env * rng.uniform(0.82, 1.18)))
                 curv_i = float(profile.curvature * rng.uniform(0.82, 1.18))
 
                 # Clumping pull toward nearest tip cluster
@@ -686,8 +774,28 @@ def evaluate_lashes_on_deformed_head(
             ang_deg = 68.0
         max_frame_jump_deg = max(max_frame_jump_deg, ang_deg)
 
-        # Transport strand curve into updated frame: p_s = root1 + local_curve @ f1
-        curve_m = roots1[i][None, :] + lash_rig.strand_local_curve_m[i] @ f1
+        # Transport strand curve into updated frame:
+        # During upper eyelid closure, individual medial rim triangles tilt noisily as the fold compresses;
+        # blend smoothly toward the coherent neutral tarsal frame and apply a uniform downward tarsal pitch roll
+        # (~66 deg at 100% blink) so ALL upper lashes sweep smoothly downward & forward with zero zigzag kinks!
+        si = int(lash_rig.strand_side[i])
+        is_up = bool(lash_rig.strand_is_upper[i])
+        closure = side_closure[si]
+        f_eff = f1
+        if is_up and closure > 0.02:
+            w_smooth = min(1.0, closure * 1.15)
+            n_coh = (1.0 - w_smooth) * f1[2] + w_smooth * f0[2]
+            n_coh /= max(float(np.linalg.norm(n_coh)), 1e-10)
+            t_coh = f0[0] - float(np.dot(f0[0], n_coh)) * n_coh
+            t_coh /= max(float(np.linalg.norm(t_coh)), 1e-10)
+            b_coh = np.cross(n_coh, t_coh)
+            f_coh = np.vstack([t_coh, b_coh, n_coh])
+            roll_rad = math.radians(66.0 * (closure ** 0.90))
+            cr, sr = math.cos(roll_rad), math.sin(roll_rad)
+            # Rotate (0, +1, 0) -> (0, +cr, +sr) and (0, 0, +1) -> (0, -sr, +cr) so lashes sweep smoothly downward!
+            rx = np.array([[1.0, 0.0, 0.0], [0.0, cr, sr], [0.0, -sr, cr]], dtype=np.float64)
+            f_eff = f_coh @ rx
+        curve_m = roots1[i][None, :] + lash_rig.strand_local_curve_m[i] @ f_eff
 
         if solve_collisions:
             si = int(lash_rig.strand_side[i])
@@ -738,10 +846,13 @@ def evaluate_lashes_on_deformed_head(
                 d_len = max(float(np.linalg.norm(d_vec)), 1e-6)
                 pt_mm = prev_mm + d_vec * (seg_l_mm / d_len)
 
-                # Final verification against eyeball/cornea after length renormalization
-                sdf2, nrm2 = proxy.signed_distance_and_normal(pt_mm[None, :], gaze_axis=g_ax)
-                if float(sdf2[0]) < 0.28:
-                    pt_mm = pt_mm + nrm2[0] * (0.28 - float(sdf2[0]))
+                # Iterative exact-arc-length collision projection against rotating eyeball/cornea
+                for _ in range(6):
+                    sdf2, nrm2 = proxy.signed_distance_and_normal(pt_mm[None, :], gaze_axis=g_ax)
+                    if float(sdf2[0]) >= 0.28:
+                        break
+                    deficit = 0.36 - float(sdf2[0])
+                    pt_mm = pt_mm + nrm2[0] * (deficit * 1.45)
                     d_vec2 = pt_mm - prev_mm
                     pt_mm = prev_mm + d_vec2 * (seg_l_mm / max(float(np.linalg.norm(d_vec2)), 1e-6))
 
