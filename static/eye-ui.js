@@ -111,7 +111,34 @@ export function eyeDesk({ req, viewport, safe, toast, currentItem, reloadModel, 
     }, 350);
   }
 
-  function hydrateUI(cfg, report, hasBefore) {
+  function updateCustomTextureUI(hasCustom, recId, info) {
+    const badge = $('eyeTexBadge');
+    const preview = $('eyeTexPreview');
+    const link = $('eyeTexPreviewLink');
+    const clearBtn = $('eyeTexClearBtn');
+    const hint = $('eyeTexHint');
+    if (!badge || !preview) return;
+    if (hasCustom && recId) {
+      const url = '/api/eye/' + recId + '/texture?t=' + Date.now();
+      badge.textContent = 'Custom';
+      badge.classList.add('custom');
+      preview.src = url;
+      link.href = url;
+      clearBtn.hidden = false;
+      hint.textContent = info
+        ? `Custom texture active (${info.source_size?.[0] || '?'}×${info.source_size?.[1] || '?'} · ${info.layout === 'dual_eye' ? '2:1 dual-eye' : '1:1 mirrored'}).`
+        : 'Custom eye texture uploaded. Click Apply Eye Refinement (or Re-Apply) to bake onto the character.';
+    } else {
+      badge.textContent = 'Procedural';
+      badge.classList.remove('custom');
+      preview.src = '/static/files/sample-eye-uv-guide.png';
+      link.href = '/static/files/sample-eye-uv-guide.png';
+      clearBtn.hidden = true;
+      hint.textContent = 'Upload a 2:1 dual-eye polar atlas (2048×1024, L/R) or 1:1 single-eye texture (1024×1024, PNG/JPG/WebP).';
+    }
+  }
+
+  function hydrateUI(cfg, report, hasBefore, hasCustomTexture = false) {
     if (cfg) {
       if (cfg.pupil_left_mm != null) $('eyePupilL').value = String(cfg.pupil_left_mm);
       if (cfg.pupil_right_mm != null) $('eyePupilR').value = String(cfg.pupil_right_mm);
@@ -148,6 +175,7 @@ export function eyeDesk({ req, viewport, safe, toast, currentItem, reloadModel, 
       $('eyeCollisionDiag').textContent = 'Collision diagnostics available after Eye Refinement.';
     }
     updateOutputs();
+    updateCustomTextureUI(hasCustomTexture, currentItem()?.id, report?.custom_eye_texture || null);
     pushLiveViewer();
   }
 
@@ -163,9 +191,9 @@ export function eyeDesk({ req, viewport, safe, toast, currentItem, reloadModel, 
     try {
       const data = await (await req('eye/' + rec.id + '/state')).json();
       eyeStateCache = data;
-      hydrateUI(data.config, data.report, data.hasBefore);
+      hydrateUI(data.config, data.report, data.hasBefore, Boolean(data.hasCustomTexture));
     } catch {
-      hydrateUI(null, null, false);
+      hydrateUI(null, null, false, false);
     }
   }
 
@@ -228,11 +256,74 @@ export function eyeDesk({ req, viewport, safe, toast, currentItem, reloadModel, 
       })).json();
       comparingBefore = false;
       await reloadModel(rec, 'model', true);
-      hydrateUI(report.config, report, report.has_before_backup);
+      hydrateUI(report.config, report, report.has_before_backup, Boolean(report.custom_eye_texture));
       toast('Eye refinement applied (' + report.elapsed_s + 's)');
     } finally {
       working = false;
       $('eyeApply').disabled = false;
+    }
+  });
+
+  // Custom Eye Texture Upload & Clear (supports 2:1 dual-eye atlas or 1:1 single-eye polar texture)
+  $('eyeTexUploadBtn').onclick = () => {
+    if (!working) $('eyeTexFile').click();
+  };
+  $('eyeTexFile').addEventListener('change', safe(async (ev) => {
+    const file = ev.target.files?.[0];
+    ev.target.value = '';
+    const rec = currentItem();
+    if (!file || !rec || working) return;
+    working = true;
+    $('eyeApply').disabled = true;
+    $('eyeTexUploadBtn').disabled = true;
+    $('eyeStatus').textContent = 'Uploading custom eye texture & applying Eye Refinement…';
+    try {
+      const up = await (await req('eye/' + rec.id + '/texture', {
+        method: 'POST',
+        headers: { 'Content-Type': file.type || 'image/png' },
+        body: await file.arrayBuffer(),
+      })).json();
+      updateCustomTextureUI(true, rec.id, { source_size: [up.width, up.height], layout: up.layout });
+      const report = await (await req('eye/' + rec.id + '/refine', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(readConfigFromUI()),
+      })).json();
+      comparingBefore = false;
+      await reloadModel(rec, 'model', true);
+      hydrateUI(report.config, report, report.has_before_backup, true);
+      toast(`Custom eye texture applied (${up.width}×${up.height} · ${up.layout === 'dual_eye' ? 'dual-eye' : 'single-eye mirrored'})`);
+    } finally {
+      working = false;
+      $('eyeApply').disabled = false;
+      $('eyeTexUploadBtn').disabled = false;
+    }
+  }));
+  $('eyeTexClearBtn').onclick = safe(async () => {
+    const rec = currentItem();
+    if (!rec || working) return;
+    working = true;
+    $('eyeTexClearBtn').disabled = true;
+    try {
+      await req('eye/' + rec.id + '/texture/clear', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: '{}',
+      });
+      updateCustomTextureUI(false, rec.id, null);
+      if (eyeStateCache?.applied) {
+        const report = await (await req('eye/' + rec.id + '/refine', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(readConfigFromUI()),
+        })).json();
+        await reloadModel(rec, 'model', true);
+        hydrateUI(report.config, report, report.has_before_backup, false);
+      }
+      toast('Cleared custom eye texture; restored procedural iris & sclera.');
+    } finally {
+      working = false;
+      $('eyeTexClearBtn').disabled = false;
     }
   });
 

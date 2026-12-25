@@ -243,16 +243,18 @@ def audit_and_fit_character_lashes(
 
     # Character-adapted strand counts, length, root thickness & curl (never identical across characters!)
     cosmetic_boost = 0.65 * eyeliner_score + 0.35 * max(0.0, mascara_score - 0.35)
-    base_upper = 92 + 34 * avg_density + 42 * cosmetic_boost
-    base_lower = 38 + 16 * avg_density + 18 * cosmetic_boost
-    upper_count = int(np.clip(round(base_upper * density_scale), 76, 158))
-    lower_count = int(np.clip(round(base_lower * density_scale), 30, 68))
+    base_upper = 96 + 32 * avg_density + 44 * cosmetic_boost
+    base_lower = 48 + 16 * avg_density + 18 * cosmetic_boost
+    upper_count = int(np.clip(round(base_upper * density_scale), 80, 162))
+    lower_count = int(np.clip(round(base_lower * density_scale), 42, 76))
 
-    # Bare natural lashes ~6.0-7.2 mm; lush mascara/winged lashes ~8.6-10.2 mm
-    upper_len = float(np.clip((6.0 + 1.4 * avg_density + 2.7 * cosmetic_boost) * length_scale, 5.4, 10.2))
-    lower_len = float(np.clip(upper_len * (0.42 + 0.08 * cosmetic_boost), 2.5, 4.8))
-    thick_root = float(np.clip((0.078 + 0.044 * cosmetic_boost) * (0.86 if style == "fine_fair" else 1.0), 0.068, 0.128))
-    curv = float(np.clip((0.64 + 0.48 * cosmetic_boost + 0.14 * avg_density) * curl_scale, 0.48, 1.32))
+    # Bare natural lashes ~5.6-6.8 mm; lush mascara/winged lashes ~8.2-9.6 mm
+    upper_len = float(np.clip((5.6 + 1.3 * avg_density + 2.6 * cosmetic_boost) * length_scale, 5.2, 9.6))
+    lower_len = float(np.clip(upper_len * (0.40 + 0.07 * cosmetic_boost), 2.4, 4.4))
+    # Physically accurate human eyelash half-width (0.034-0.056 mm -> 0.068-0.112 mm fine hair diameter,
+    # never flat broad brown ribbon tape when viewed during blink!)
+    thick_root = float(np.clip((0.036 + 0.020 * cosmetic_boost) * (0.86 if style == "fine_fair" else 1.0), 0.032, 0.058))
+    curv = float(np.clip((0.58 + 0.46 * cosmetic_boost + 0.14 * avg_density) * curl_scale, 0.44, 1.24))
 
     profile = CharacterLashProfile(
         existing_geometry_status="projected_photo_only",
@@ -402,11 +404,12 @@ def _curves_to_ribbon_mesh(
         tang[:, 1:-1] = world_curves_m[:, 2:] - world_curves_m[:, :-2]
     tang /= np.maximum(np.linalg.norm(tang, axis=2, keepdims=True), 1e-9)
 
-    # Ribbon width axis roughly horizontal/perpendicular to view & lash shaft
-    ref_up = np.array([0.0, 0.85, 0.52], dtype=np.float64)
-    side_v = np.cross(tang, ref_up[None, None, :])
+    # Ribbon width axis aligned strictly perpendicular to forward camera (+Z) & lash shaft
+    # so strands stay consistently hair-fine from both frontal and 3/4 views across 0%-100% blink!
+    ref_fwd = np.array([0.0, 0.18, 0.98], dtype=np.float64)
+    side_v = np.cross(tang, ref_fwd[None, None, :])
     sn = np.linalg.norm(side_v, axis=2, keepdims=True)
-    # Fallback when parallel to ref_up
+    # Fallback when parallel to ref_fwd (use horizontal right axis)
     fallback = np.cross(tang, np.array([1.0, 0.0, 0.0], dtype=np.float64)[None, None, :])
     side_v = np.where(sn > 1e-4, side_v / np.maximum(sn, 1e-9), fallback / np.maximum(np.linalg.norm(fallback, axis=2, keepdims=True), 1e-9))
 
@@ -531,9 +534,9 @@ def build_anatomical_eyelash_rig(
                 margin_tan = p_next - p_prev
                 margin_tan /= max(float(np.linalg.norm(margin_tan)), 1e-8)
 
-                # Natural staggered lash root right on the anterior outer eyelid margin 1-ring!
-                row_j = float(rng.uniform(0.02, 0.16)) if is_upper else float(rng.uniform(0.02, 0.14))
-                root_query_mm = p_rim + np.array([0.0, row_j if is_upper else -row_j, 0.24])
+                # Natural staggered lash root locked strictly to the anterior outer eyelid margin 1-ring!
+                row_j = float(rng.uniform(0.00, 0.09)) if is_upper else float(rng.uniform(0.00, 0.07))
+                root_query_mm = p_rim + np.array([0.0, row_j if is_upper else -row_j, 0.18])
                 tid, bary, exact_root_m = _find_supporting_eyelid_triangle(
                     root_query_mm / 1000.0, head_m, tris, lid_cand_tris
                 )
@@ -603,9 +606,9 @@ def build_anatomical_eyelash_rig(
                 local_curve_m = rel_m @ frame0.T  # (K, 3) coordinates in [T0, B0, N0]
                 seg_lens_m = np.linalg.norm(np.diff(pts_m, axis=0), axis=1)
 
-                w_root_mm = (profile.thickness_root_mm if is_upper else profile.thickness_root_mm * 0.68) * float(rng.uniform(0.82, 1.18))
+                w_root_mm = (profile.thickness_root_mm if is_upper else profile.thickness_root_mm * 0.62) * float(rng.uniform(0.84, 1.14))
                 fracs = np.linspace(0.0, 1.0, K)
-                hw_m = ((w_root_mm * ((1.0 - fracs) ** 0.88) + 0.004) / 1000.0)
+                hw_m = ((w_root_mm * ((1.0 - fracs) ** 1.05) + 0.003) / 1000.0)
 
                 s_tri_idx.append(tid)
                 s_bary.append(bary)
@@ -790,9 +793,9 @@ def evaluate_lashes_on_deformed_head(
             t_coh /= max(float(np.linalg.norm(t_coh)), 1e-10)
             b_coh = np.cross(n_coh, t_coh)
             f_coh = np.vstack([t_coh, b_coh, n_coh])
-            roll_rad = math.radians(66.0 * (closure ** 0.90))
+            roll_rad = math.radians(78.0 * (closure ** 0.90))
             cr, sr = math.cos(roll_rad), math.sin(roll_rad)
-            # Rotate (0, +1, 0) -> (0, +cr, +sr) and (0, 0, +1) -> (0, -sr, +cr) so lashes sweep smoothly downward!
+            # Rotate (0, +1, 0) -> (0, +cr, +sr) and (0, 0, +1) -> (0, -sr, +cr) so lashes sweep softly downward!
             rx = np.array([[1.0, 0.0, 0.0], [0.0, cr, sr], [0.0, -sr, cr]], dtype=np.float64)
             f_eff = f_coh @ rx
         curve_m = roots1[i][None, :] + lash_rig.strand_local_curve_m[i] @ f_eff

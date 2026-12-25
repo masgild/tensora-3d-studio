@@ -88,6 +88,26 @@
         <div class="between rigHead">
           <h2>Iris &amp; Sclera</h2>
         </div>
+        <div class="eyeTexBox">
+          <div class="eyeTexTop">
+            <span class="eyeTexTitle">Custom Eye Texture</span>
+            <span id="eyeTexBadge" class="eyeTexBadge">Procedural</span>
+          </div>
+          <a id="eyeTexPreviewLink" href="/static/files/sample-eye-uv-guide.png" target="_blank" rel="noopener"
+            title="Click to inspect full-resolution UV layout guide">
+            <img id="eyeTexPreview" src="/static/files/sample-eye-uv-guide.png" alt="Expected eye texture UV layout">
+          </a>
+          <p id="eyeTexHint" class="sub">Upload a 2:1 dual-eye polar atlas (2048×1024, L/R) or 1:1 single-eye texture (1024×1024, PNG/JPG/WebP).</p>
+          <input type="file" id="eyeTexFile" accept="image/png,image/jpeg,image/webp" hidden>
+          <div class="rigRow">
+            <button type="button" id="eyeTexUploadBtn">Upload Texture…</button>
+            <button type="button" class="quiet" id="eyeTexClearBtn" hidden>Clear</button>
+          </div>
+          <div class="rigRow eyeSampleRow">
+            <a class="eyeSampleLink" href="/static/files/sample-eye-texture.png" download="sample-eye-texture.png">Download Sample PNG</a>
+            <a class="eyeSampleLink" href="/static/files/sample-eye-uv-guide.png" download="sample-eye-uv-guide.png">UV Layout Guide</a>
+          </div>
+        </div>
         <div class="rigAmount"><label for="eyeIrisDetail">Iris Detail</label><input type="range" id="eyeIrisDetail"
             min="30" max="150" step="1" value="100"><output id="eyeIrisDetailOut">100%</output></div>
         <div class="rigAmount"><label for="eyeIrisHue">Iris Hue</label><input type="range" id="eyeIrisHue" min="-180"

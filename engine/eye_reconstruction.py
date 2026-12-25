@@ -441,20 +441,20 @@ def _fit_iris_and_pupil_2d(
     outer_raw = _sample_band(0.76, 0.93, (0.18, 0.13, 0.10))
     limbal_raw = _sample_band(0.90, 1.03, (0.10, 0.09, 0.09))
 
-    # Preserve exact character iris darkness & chromaticity (never wash out dark-brown eyes!)
-    def _lift_albedo(rgb: tuple[float, float, float], gain: float = 1.06, floor: float = 0.025) -> tuple[float, float, float]:
+    # Preserve exact character iris darkness & chromaticity (never wash out dark espresso or rich emerald eyes!)
+    def _lift_albedo(rgb: tuple[float, float, float], gain: float = 0.96, floor: float = 0.018) -> tuple[float, float, float]:
         arr = np.array(rgb, dtype=np.float64)
         l = 0.299 * arr[0] + 0.587 * arr[1] + 0.114 * arr[2]
-        # Keep dark espresso eyes genuinely rich & deep while keeping fibers visible
-        scale = 1.04 if l < 0.18 else (1.07 if l < 0.35 else 1.03)
-        out = np.clip(arr * scale, floor, 0.88)
+        # Keep dark espresso eyes genuinely rich & deep; preserve mid-tone emerald/blue chromatic depth
+        scale = 0.88 if l < 0.18 else (0.94 if l < 0.36 else 0.92)
+        out = np.clip(arr * scale, floor, 0.78)
         return (float(out[0]), float(out[1]), float(out[2]))
 
-    iris_inner = _lift_albedo(inner_raw, gain=1.08, floor=0.032)
-    iris_mid = _lift_albedo(mid_raw, gain=1.05, floor=0.028)
-    iris_outer = _lift_albedo(outer_raw, gain=1.02, floor=0.022)
+    iris_inner = _lift_albedo(inner_raw, gain=0.96, floor=0.022)
+    iris_mid = _lift_albedo(mid_raw, gain=0.94, floor=0.020)
+    iris_outer = _lift_albedo(outer_raw, gain=0.90, floor=0.016)
     # Limbal ring is always richer & darker than mid-stroma
-    iris_limbal = tuple(float(np.clip(min(limbal_raw[i], iris_mid[i] * 0.48), 0.018, 0.42)) for i in range(3))
+    iris_limbal = tuple(float(np.clip(min(limbal_raw[i], iris_mid[i] * 0.36), 0.012, 0.32)) for i in range(3))
 
     # Sample sclera outside iris inside lid opening
     sclera_mask = valid_no_glint & (rr > 1.16 * best_r) & (rr < 2.25 * best_r)

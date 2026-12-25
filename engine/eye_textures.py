@@ -16,6 +16,7 @@ Generates:
 from __future__ import annotations
 
 import math
+from pathlib import Path
 from typing import Any
 
 import cv2
@@ -331,33 +332,33 @@ def _synthesize_single_eye_tile(
     sclera_col = np.broadcast_to(sclera_base, (size, size, 3)).copy()
     sclera_col *= (1.0 + sclera_var[:, :, None])
 
-    # Soft peripheral conjunctival warmth / redness visible inside medial & lateral corners
-    r_sclera_norm = np.clip((r_uv - UV_IRIS_R) / (0.37 - UV_IRIS_R), 0.0, 1.0)
-    horiz_bias = np.power(np.abs(np.cos(theta)), 1.5)
-    blush_strength = float(np.clip(sclera_redness, 0.0, 1.0)) * (0.06 + 0.42 * (r_sclera_norm ** 1.35) * (0.45 + 0.75 * horiz_bias))
-    blush_col = np.array([0.86, 0.67, 0.65], dtype=np.float32)
+    # Soft peripheral conjunctival warmth / redness visible inside medial & lateral corners (r=0.20..0.34)
+    r_sclera_norm = np.clip((r_uv - UV_IRIS_R * 1.02) / (0.33 - UV_IRIS_R), 0.0, 1.0)
+    horiz_bias = np.power(np.abs(np.cos(theta)), 1.35)
+    blush_strength = float(np.clip(sclera_redness, 0.0, 1.0)) * (0.08 + 0.52 * (r_sclera_norm ** 1.15) * (0.45 + 0.80 * horiz_bias))
+    blush_col = np.array([0.84, 0.62, 0.60], dtype=np.float32)
     sclera_col = sclera_col * (1.0 - blush_strength[:, :, None]) + blush_strength[:, :, None] * blush_col
 
     # Translucent bluish-grey pericorneal limbal bevel right outside the iris
     limbus_halo = np.exp(-0.5 * ((r_uv - UV_IRIS_R * 1.05) / 0.022) ** 2)
-    halo_tint = np.array([0.70, 0.74, 0.79], dtype=np.float32)
-    sclera_col = sclera_col * (1.0 - 0.30 * limbus_halo[:, :, None]) + (0.30 * limbus_halo[:, :, None]) * halo_tint
+    halo_tint = np.array([0.66, 0.71, 0.77], dtype=np.float32)
+    sclera_col = sclera_col * (1.0 - 0.34 * limbus_halo[:, :, None]) + (0.34 * limbus_halo[:, :, None]) * halo_tint
 
-    # Branching episcleral vessels (visible in medial/lateral scleral triangles!)
+    # Branching episcleral vessels (fine crimson capillaries visibly reaching into visible medial/lateral triangles!)
     vessels, vessels_soft = _draw_branching_vessels(
-        size, rng, float(np.clip(sclera_vascular, 0.0, 1.0)), UV_SCLERA_MAX_R * size, UV_IRIS_R * size, is_left
+        size, rng, float(np.clip(sclera_vascular, 0.0, 1.0)), UV_SCLERA_MAX_R * size * 0.86, UV_IRIS_R * size * 1.04, is_left
     )
-    vessel_rgb = np.array([0.72, 0.22, 0.21], dtype=np.float32)
-    v_alpha = np.clip(vessels * (0.48 + 0.32 * float(np.clip(sclera_redness, 0.0, 1.0))), 0.0, 0.75)
+    vessel_rgb = np.array([0.68, 0.16, 0.16], dtype=np.float32)
+    v_alpha = np.clip((vessels * 1.35 + vessels_soft * 0.45) * (0.58 + 0.38 * float(np.clip(sclera_redness, 0.0, 1.0))), 0.0, 0.82)
     sclera_col = sclera_col * (1.0 - v_alpha[:, :, None]) + v_alpha[:, :, None] * vessel_rgb
 
     # Subtle orbital-depth peripheral darkening far back on globe
-    back_ao = np.clip((r_uv - 0.30) / 0.17, 0.0, 1.0)
-    sclera_col *= (1.0 - 0.24 * back_ao[:, :, None])
+    back_ao = np.clip((r_uv - 0.28) / 0.17, 0.0, 1.0)
+    sclera_col *= (1.0 - 0.26 * back_ao[:, :, None])
 
     # ---- Composite Pupil -> Iris -> Sclera with feathered organic boundaries ----
-    # Jet-black deep optical pupil aperture (posterior chamber absorbs ~99.8% of incident light)
-    pupil_col = np.array([0.002, 0.002, 0.003], dtype=np.float32)
+    # Abyssal pure-black optical pupil aperture (posterior chamber absorbs ~99.9% of incident light)
+    pupil_col = np.array([0.0, 0.0, 0.0], dtype=np.float32)
     pupil_edge_w = np.clip((r_uv - (r_pupil_edge - 0.0022)) / 0.0052, 0.0, 1.0)
     pupil_edge_w = pupil_edge_w * pupil_edge_w * (3.0 - 2.0 * pupil_edge_w)
 
@@ -563,8 +564,12 @@ def clean_eye_region_skin_texture(
         if artifact_mask.any():
             artifact_mask = cv2.dilate(artifact_mask, np.ones((3, 3), np.uint8), iterations=1)
             repaired = cv2.inpaint(out_u8, artifact_mask, max(6, k_tight), cv2.INPAINT_TELEA).astype(np.float32)
-            # Blend inpainted skin smoothly with subtle pore-preserving high-pass from clean local skin
-            # (keep almost zero drawn lash ghosts so closed eyelids look completely clean!)
+            # Synthesize subtle skin-pore micro-grain matching neighboring orbital skin so cleaned lids never look waxy!
+            pore_ref = out - cv2.GaussianBlur(out, (0, 0), sigmaX=2.2)
+            pore_std = float(np.std(pore_ref[ref_skin_mask])) if ref_skin_mask.sum() >= 30 else 2.2
+            rng_p = np.random.default_rng(1337)
+            grain = cv2.GaussianBlur(rng_p.normal(0.0, min(pore_std * 0.75, 3.2), (h, w)).astype(np.float32), (0, 0), sigmaX=0.9)
+            repaired = np.clip(repaired + grain[:, :, None], 0.0, 255.0)
             keep_orig = 0.06 + 0.08 * liner_guard
             repaired_soft = (1.0 - keep_orig) * repaired + keep_orig * out
             art_alpha = cv2.GaussianBlur((artifact_mask > 0).astype(np.float32), (0, 0), sigmaX=1.6) * (0.96 * s)
@@ -589,3 +594,171 @@ def clean_eye_region_skin_texture(
 
     cleaned_img = Image.fromarray(np.clip(out, 0, 255).astype(np.uint8), mode="RGB")
     return cleaned_img, {"cleaned_pixels": cleaned_px, "strength": round(s, 3), "eyeliner_preserved": round(float(preserve_eyeliner), 3)}
+
+
+def _adjust_atlas_iris_hsv(rgb_f: np.ndarray, hue_shift_deg: float, saturation: float) -> np.ndarray:
+    """Apply optional hue/saturation adjustment strictly inside the iris annulus of a dual-eye atlas."""
+    if abs(hue_shift_deg) < 0.5 and abs(saturation - 1.0) < 0.01:
+        return rgb_f
+    h, w = rgb_f.shape[:2]
+    tile = h
+    yy, xx = np.mgrid[0:tile, 0:tile].astype(np.float32)
+    r = np.hypot((xx + 0.5) / tile - 0.5, (yy + 0.5) / tile - 0.5)
+    # Smooth mask covering iris annulus [pupil .. limbus] without tinting sclera
+    m_in = np.clip((r - (UV_PUPIL_R * 0.92)) / 0.012, 0.0, 1.0)
+    m_out = 1.0 - np.clip((r - (UV_IRIS_R * 1.02)) / 0.018, 0.0, 1.0)
+    iris_m = (m_in * m_out).astype(np.float32)
+    out = rgb_f.copy()
+    for half in range(2):
+        x0 = half * tile
+        patch = out[:, x0 : x0 + tile, :]
+        hsv = cv2.cvtColor(np.clip(patch * 255.0, 0, 255).astype(np.uint8), cv2.COLOR_RGB2HSV).astype(np.float32)
+        hsv[:, :, 0] = (hsv[:, :, 0] + hue_shift_deg * 0.5) % 180.0
+        hsv[:, :, 1] = np.clip(hsv[:, :, 1] * saturation, 0.0, 255.0)
+        adj = cv2.cvtColor(hsv.astype(np.uint8), cv2.COLOR_HSV2RGB).astype(np.float32) / 255.0
+        out[:, x0 : x0 + tile, :] = patch * (1.0 - iris_m[:, :, None]) + adj * iris_m[:, :, None]
+    return out
+
+
+def load_custom_eye_atlas(
+    img_path: Path | str,
+    *,
+    tile_size: int = 1024,
+    iris_hue_shift: float = 0.0,
+    iris_saturation: float = 1.0,
+) -> tuple[Image.Image, Image.Image, dict[str, Any]]:
+    """Load a user-uploaded eye texture (2:1 dual-eye atlas OR 1:1 single-eye polar texture)
+    and synthesize a matching tangent-space iris stromal normal map.
+
+    Supported layouts:
+    - 2:1 dual-eye polar atlas (e.g. 2048x1024): left half = left eye, right half = right eye.
+    - 1:1 single-eye polar texture (e.g. 1024x1024): applied to left eye and mirrored horizontally for right eye.
+    """
+    src = Image.open(img_path).convert("RGB")
+    sw, sh = src.size
+    aspect = sw / max(sh, 1)
+    tile = int(tile_size)
+
+    if aspect >= 1.45:
+        layout = "dual_eye"
+        atlas_img = src.resize((tile * 2, tile), Image.LANCZOS)
+    else:
+        layout = "single_eye"
+        left_tile = src.resize((tile, tile), Image.LANCZOS)
+        right_tile = left_tile.transpose(Image.FLIP_LEFT_RIGHT)
+        atlas_img = Image.new("RGB", (tile * 2, tile))
+        atlas_img.paste(left_tile, (0, 0))
+        atlas_img.paste(right_tile, (tile, 0))
+
+    rgb_f = np.asarray(atlas_img, dtype=np.float32) / 255.0
+    rgb_f = _adjust_atlas_iris_hsv(rgb_f, iris_hue_shift, iris_saturation)
+    albedo_out = Image.fromarray(np.clip(rgb_f * 255.0, 0, 255).astype(np.uint8), mode="RGB")
+
+    # Derive a crisp tangent-space normal map from high-frequency iris luminance relief
+    yy, xx = np.mgrid[0:tile, 0:tile].astype(np.float32)
+    r = np.hypot((xx + 0.5) / tile - 0.5, (yy + 0.5) / tile - 0.5)
+    m_in = np.clip((r - (UV_PUPIL_R * 0.98)) / 0.014, 0.0, 1.0)
+    m_out = 1.0 - np.clip((r - (UV_IRIS_R * 0.98)) / 0.016, 0.0, 1.0)
+    iris_mask = m_in * m_out
+
+    nrm_atlas = np.zeros((tile, tile * 2, 3), dtype=np.uint8)
+    nrm_atlas[:, :, 0] = 128
+    nrm_atlas[:, :, 1] = 128
+    nrm_atlas[:, :, 2] = 255
+    for half in range(2):
+        x0 = half * tile
+        patch = rgb_f[:, x0 : x0 + tile, :]
+        luma = 0.299 * patch[:, :, 0] + 0.587 * patch[:, :, 1] + 0.114 * patch[:, :, 2]
+        smooth = cv2.GaussianBlur(luma, (0, 0), sigmaX=max(1.2, tile / 320.0))
+        gx = cv2.Sobel(smooth, cv2.CV_32F, 1, 0, ksize=3) * 2.2 * iris_mask
+        gy = cv2.Sobel(smooth, cv2.CV_32F, 0, 1, ksize=3) * 2.2 * iris_mask
+        nz = np.ones_like(gx, dtype=np.float32)
+        inv_l = 1.0 / np.sqrt(gx * gx + gy * gy + nz * nz)
+        nx, ny, nz = -gx * inv_l, -gy * inv_l, nz * inv_l
+        nrm_atlas[:, x0 : x0 + tile, 0] = np.clip((nx * 0.5 + 0.5) * 255.0, 0, 255).astype(np.uint8)
+        nrm_atlas[:, x0 : x0 + tile, 1] = np.clip((ny * 0.5 + 0.5) * 255.0, 0, 255).astype(np.uint8)
+        nrm_atlas[:, x0 : x0 + tile, 2] = np.clip((nz * 0.5 + 0.5) * 255.0, 0, 255).astype(np.uint8)
+
+    normal_out = Image.fromarray(nrm_atlas, mode="RGB")
+    return albedo_out, normal_out, {"source_size": [sw, sh], "layout": layout, "atlas_size": [tile * 2, tile]}
+
+
+def generate_sample_eye_assets(out_dir: Path | str, tile_size: int = 1024) -> tuple[Path, Path]:
+    """Generate downloadable sample dual-eye polar texture PNG and annotated UV layout guide PNG."""
+    from PIL import ImageDraw
+    from .eye_reconstruction import EyeAppearanceSample, SingleEyeFit
+
+    out_path = Path(out_dir)
+    out_path.mkdir(parents=True, exist_ok=True)
+    app = EyeAppearanceSample(
+        iris_inner_rgb=(0.44, 0.31, 0.16),
+        iris_mid_rgb=(0.24, 0.34, 0.25),
+        iris_outer_rgb=(0.15, 0.23, 0.19),
+        iris_limbal_rgb=(0.06, 0.08, 0.08),
+        sclera_rgb=(0.895, 0.878, 0.852),
+        iris_contrast=0.68,
+        eye_hue_category="hazel",
+    )
+    dummy = SingleEyeFit(
+        side="left",
+        rotation_center_mm=np.zeros(3),
+        eyeball_radius_mm=12.0,
+        cornea_radius_mm=7.8,
+        cornea_apex_offset_mm=13.5,
+        iris_radius_mm=5.85,
+        neutral_pupil_radius_mm=1.8,
+        optical_axis=np.array([0.0, 0.0, 1.0]),
+        medial_canthus_mm=np.zeros(3),
+        lateral_canthus_mm=np.zeros(3),
+        palpebral_width_mm=30.0,
+        palpebral_height_mm=10.5,
+        canthal_tilt_deg=4.0,
+        upper_iris_coverage=0.18,
+        lower_iris_coverage=0.05,
+        eyeball_projection_mm=9.0,
+        upper_crease_height_mm=3.5,
+        landmark_fit_error_px=0.0,
+        iris_center_2d=(0.0, 0.0),
+        iris_radius_px=0.0,
+        pupil_center_2d=(0.0, 0.0),
+        pupil_radius_px=0.0,
+        appearance=app,
+    )
+    dummy_r = SingleEyeFit(**{**dummy.__dict__, "side": "right"})
+    sample_img, _ = synthesize_eye_atlas({"left": dummy, "right": dummy_r}, tile_size=tile_size, seed=42)
+    sample_p = out_path / "sample-eye-texture.png"
+    sample_img.save(sample_p, format="PNG")
+
+    # Build crisp annotated UV layout guide showing exact polar ring positions
+    guide = sample_img.copy()
+    draw = ImageDraw.Draw(guide)
+    w, h = guide.size
+    t = h
+    # Vertical divider between Left Eye and Right Eye tiles
+    draw.line([(t, 0), (t, h)], fill=(45, 190, 255), width=4)
+    for half, title in ((0, "LEFT EYE (1024x1024)"), (1, "RIGHT EYE (1024x1024)")):
+        cx, cy = half * t + t // 2, t // 2
+        for rad_frac, col, lbl in (
+            (UV_PUPIL_R, (255, 80, 80), "Pupil (r=5.0%)"),
+            (UV_IRIS_R, (50, 235, 150), "Iris + Limbus (r=18.5%)"),
+            (0.46, (60, 175, 255), "Visible Sclera (r=19%-46%)"),
+        ):
+            rr = int(round(rad_frac * t))
+            draw.ellipse((cx - rr, cy - rr, cx + rr, cy + rr), outline=col, width=3)
+        draw.line([(cx - 14, cy), (cx + 14, cy)], fill=(255, 230, 80), width=2)
+        draw.line([(cx, cy - 14), (cx, cy + 14)], fill=(255, 230, 80), width=2)
+        # Clean header banner inside each tile
+        draw.rectangle((half * t + 24, 24, half * t + 430, 134), fill=(18, 22, 28))
+        draw.text((half * t + 38, 36), title, fill=(245, 248, 255))
+        draw.text((half * t + 38, 60), "Red ring: Pupil (r = 5.0% / 51 px)", fill=(255, 115, 115))
+        draw.text((half * t + 38, 82), "Green ring: Iris & Limbus (r = 18.5% / 189 px)", fill=(95, 245, 175))
+        draw.text((half * t + 38, 104), "Blue ring: Sclera (r = 19% - 46%)", fill=(115, 200, 255))
+    draw.rectangle((24, h - 68, w - 24, h - 22), fill=(18, 22, 28))
+    draw.text(
+        (40, h - 54),
+        "TENSORA 3D EYE TEXTURE FORMAT: Upload 2:1 Dual-Eye Polar Atlas (2048x1024, L/R) OR 1:1 Single-Eye Polar PNG/JPG (1024x1024, auto-mirrored).",
+        fill=(240, 244, 248),
+    )
+    guide_p = out_path / "sample-eye-uv-guide.png"
+    guide.save(guide_p, format="PNG")
+    return sample_p, guide_p

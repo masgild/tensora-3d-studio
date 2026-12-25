@@ -402,3 +402,13 @@ input[type=range]::-moz-range-thumb{background:var(--gold);border:2px solid var(
 #examplePick{flex:none;white-space:nowrap}
 #empty .loadActions{gap:4px 8px}
 #empty #createExample{pointer-events:auto;position:relative;z-index:1;min-height:40px;padding:9px 18px;border-radius:9px;align-self:flex-end;font-weight:650}
+.eyeTexBox{display:flex;flex-direction:column;gap:7px;padding:9px 10px;border-radius:10px;border:1px solid var(--line);background:var(--well,rgba(128,128,128,.06));margin-bottom:8px}
+.eyeTexTop{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.eyeTexTitle{font-size:12px;font-weight:650}
+.eyeTexBadge{font-size:10.5px;font-weight:600;padding:2px 7px;border-radius:99px;background:rgba(128,128,128,.16);color:var(--ink2,inherit)}
+.eyeTexBadge.custom{background:rgba(14,132,102,.18);color:#0e8466}
+#eyeTexPreviewLink{display:block;border-radius:7px;overflow:hidden;border:1px solid var(--line);line-height:0}
+#eyeTexPreview{width:100%;aspect-ratio:2/1;object-fit:cover;display:block;background:#111418}
+.eyeSampleRow{justify-content:space-between;gap:6px}
+.eyeSampleLink{font-size:11.5px;font-weight:600;color:var(--accent,#0b6fa4);text-decoration:none}
+.eyeSampleLink:hover{text-decoration:underline}

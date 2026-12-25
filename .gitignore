@@ -57,3 +57,7 @@ logs/
 *.onnx
 *.zip
 !/docs/media/example-c/photos.zip
+
+
+# experimental files
+3d/

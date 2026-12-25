@@ -502,12 +502,16 @@ def _solve_curved_lid_motion(
             r_surf_1 = float(proxy.surface_radius(u1[None, :], gaze_axis=gaze_axis)[0])
             orig_clear = d0 - r_surf_0
             # Keep inner tear-line close to globe (~0.26 mm) while giving outer pretarsal/lashline skin
-            # full sagitta + tarsal clearance (~0.68 mm) so eyelid thickness is preserved AND cornea never clips!
-            min_c = 0.26 if topo.groups["eye_sockets"][vid] else 0.68
+            # smooth uniform clearance (~0.62 mm upper / 0.56 mm lower) so eyelid thickness is preserved
+            # and upper/lower margins meet seamlessly without an anterior overhang slit!
+            min_c = 0.26 if topo.groups["eye_sockets"][vid] else (0.62 if is_upper else 0.56)
             target_r = r_surf_1 + max(orig_clear, min_c)
             # Blend between curved radial wrap (strong near tarsal plate) and smooth linear skin falloff
             wrap_blend = min(1.0, wk * 1.15)
             p_curved = c + u1 * (wrap_blend * target_r + (1.0 - wrap_blend) * d1)
+            # Gentle downward tuck on upper margin at full closure so upper/lower margins seal airtight
+            if is_upper and vid in set(margin_ids.tolist()):
+                p_curved[1] -= 0.22
             delta[vid] = p_curved - p0
 
         # Pin exact margin values & canthi, then run 3 gentle tangential smoothing passes on surrounding skin
@@ -1007,17 +1011,91 @@ def build_eyelid_deformation_system(
         ("corrBlinkHeadTurn", full_blink_mm, (0.0, 14.0)),
     ]
 
+    def _enforce_non_crossing_and_seal(
+        base_mm: np.ndarray,
+        reg: SideEyelidRegions,
+        *,
+        seal_closed: bool,
+    ) -> np.ndarray:
+        """Prevent lower eyelid skin/margin from ever crossing superior to the upper eyelid margin
+        during combined Blink + CheekRaise / Blink + Smile / Wink poses, and seal any residual slit."""
+        out = base_mm.copy()
+        cur = v_mm + out
+        um = reg.upper_margin
+        lm = reg.lower_margin
+        u_pts = cur[um]
+        # Sort upper margin by X for monotonic interpolation y_upper(x), z_upper(x)
+        order = np.argsort(u_pts[:, 0])
+        ux = u_pts[order, 0]
+        uy = u_pts[order, 1]
+        uz = u_pts[order, 2]
+        x_lo, x_hi = float(ux[0]), float(ux[-1])
+
+        # Check all lower eyelid margin & lower tarsal vertices (exclude pinned canthi!)
+        lo_ids = np.flatnonzero(reg.lower_influence > 0.12)
+        lo_ids = lo_ids[(lo_ids != reg.medial_canthus) & (lo_ids != reg.lateral_canthus)]
+        for vid in lo_ids:
+            px, py, pz = cur[vid]
+            if px < x_lo + 0.8 or px > x_hi - 0.8:
+                continue
+            y_up_at_x = float(np.interp(px, ux, uy))
+            z_up_at_x = float(np.interp(px, ux, uz))
+            # Margin & immediate lower tarsal vertices MUST stay strictly below upper margin!
+            is_lm = vid in set(lm.tolist())
+            clear_y = 0.14 if is_lm else 0.30
+            if py > y_up_at_x - clear_y:
+                out[vid, 1] -= (py - (y_up_at_x - clear_y))
+            if is_lm and pz > z_up_at_x - 0.12:
+                out[vid, 2] -= (pz - (z_up_at_x - 0.12))
+
+        if seal_closed:
+            # Close any residual vertical slit between central upper & lower margins (e.g. Blink + Upward Gaze)
+            cur2 = v_mm + out
+            l_pts = cur2[lm]
+            l_ord = np.argsort(l_pts[:, 0])
+            lx, ly = l_pts[l_ord, 0], l_pts[l_ord, 1]
+            u_active = np.flatnonzero(reg.upper_influence > 0.15)
+            u_active = u_active[(u_active != reg.medial_canthus) & (u_active != reg.lateral_canthus)]
+            # Measure central residual gap along upper margin
+            um_inner = um[1:-1]
+            u_m_pts = cur2[um_inner]
+            ly_at_u = np.interp(u_m_pts[:, 0], lx, ly)
+            gap_arr = np.maximum(0.0, u_m_pts[:, 1] - (ly_at_u + 0.05))
+            if float(gap_arr.max(initial=0.0)) > 0.08:
+                # Smoothly lower upper eyelid proportionally to its upper_influence to seal the seam
+                max_gap = float(np.percentile(gap_arr, 85))
+                out[u_active, 1] -= reg.upper_influence[u_active] * max_gap
+        return out
+
+    # Closed-eye combo names (which side is closed)
+    closed_sides_map: dict[str, tuple[str, ...]] = {
+        "corrBlinkUpGaze": ("left", "right"),
+        "corrBlinkDownGaze": ("left", "right"),
+        "corrBlinkSmile": ("left", "right"),
+        "corrBlinkCheekRaise": ("left", "right"),
+        "corrWinkAsymSmile": ("left",),
+        "corrBlinkSpeech": ("left", "right"),
+        "corrBlinkHeadTurn": ("left", "right"),
+    }
+
     for cname, base_combo_mm, (g_pitch, g_yaw) in combo_specs:
         corr_total = np.zeros_like(v_mm)
         worst_before = 0.0
         worst_after = 0.0
+        c_sides = closed_sides_map.get(cname, ())
+        clear_mm = 0.86 if cname == "corrBlinkDownGaze" else 0.64
         for side in ("left", "right"):
             proxy = proxies[side]
             reg = regions[side]
             g_ax = proxy.rotated_axis(pitch_deg=g_pitch, yaw_deg=g_yaw)
+            # First enforce non-crossing lower/upper lid margins & seal closed seam!
+            d_nc = _enforce_non_crossing_and_seal(base_combo_mm, reg, seal_closed=(side in c_sides))
             d_fixed, cinfo = correct_eyelid_collision_delta(
-                v_mm, base_combo_mm, proxy, reg, topo, gaze_axis=g_ax, min_clearance_mm=0.62
+                v_mm, d_nc, proxy, reg, topo, gaze_axis=g_ax, min_clearance_mm=clear_mm
             )
+            # Re-verify non-crossing after eyeball collision push!
+            if side in c_sides:
+                d_fixed = _enforce_non_crossing_and_seal(d_fixed, reg, seal_closed=False)
             corr_total += (d_fixed - base_combo_mm)
             worst_before = max(worst_before, cinfo["penetration_before_mm"])
             worst_after = max(worst_after, cinfo["penetration_after_mm"])

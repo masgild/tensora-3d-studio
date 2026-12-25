@@ -45,6 +45,7 @@ from .eye_reconstruction import (
 from .eye_textures import (
     clean_eye_region_skin_texture,
     dual_eye_uvs,
+    load_custom_eye_atlas,
     synthesize_eye_atlas,
 )
 from .eyelid_anatomy import (
@@ -83,6 +84,7 @@ class EyeRefinementConfig:
     lash_length: float = 1.0                  # 0.6 .. 1.3
     include_tear_meniscus: bool = True
     atlas_tile_size: int = 1024               # 512 or 1024 (dual atlas = 2*tile x tile)
+    use_custom_texture: bool = True           # use jobs/<id>/custom-eye-texture.png when uploaded
 
     @classmethod
     def from_dict(cls, data: dict[str, Any] | None) -> "EyeRefinementConfig":
@@ -575,18 +577,29 @@ def refine_job_eyes(
         eyelid_contact_strength=cfg.eyelid_contact,
     )
 
-    # 3. Synthesize dual-eye photorealistic iris + vascular sclera albedo & normal maps (Sections 5 & 9)
-    seed_int = int(hashlib.sha256(job.name.encode("utf-8")).hexdigest()[:8], 16) % 100000
-    eye_albedo_img, eye_normal_img = synthesize_eye_atlas(
-        fits,
-        tile_size=cfg.atlas_tile_size,
-        seed=seed_int,
-        iris_detail=cfg.iris_detail,
-        iris_hue_shift=cfg.iris_hue_shift,
-        iris_saturation=cfg.iris_saturation,
-        sclera_vascular=cfg.sclera_vascular,
-        sclera_redness=cfg.sclera_redness,
-    )
+    # 3. Synthesize dual-eye photorealistic iris + vascular sclera albedo & normal maps,
+    #    OR load user-uploaded custom eye texture when present!
+    custom_tex_path = job / "custom-eye-texture.png"
+    custom_tex_info: dict[str, Any] | None = None
+    if cfg.use_custom_texture and custom_tex_path.is_file():
+        eye_albedo_img, eye_normal_img, custom_tex_info = load_custom_eye_atlas(
+            custom_tex_path,
+            tile_size=cfg.atlas_tile_size,
+            iris_hue_shift=cfg.iris_hue_shift,
+            iris_saturation=cfg.iris_saturation,
+        )
+    else:
+        seed_int = int(hashlib.sha256(job.name.encode("utf-8")).hexdigest()[:8], 16) % 100000
+        eye_albedo_img, eye_normal_img = synthesize_eye_atlas(
+            fits,
+            tile_size=cfg.atlas_tile_size,
+            seed=seed_int,
+            iris_detail=cfg.iris_detail,
+            iris_hue_shift=cfg.iris_hue_shift,
+            iris_saturation=cfg.iris_saturation,
+            sclera_vascular=cfg.sclera_vascular,
+            sclera_redness=cfg.sclera_redness,
+        )
 
     # 4. Clean photographic texture artifacts around eye sockets & lashlines on `GNM Head` (Section 4)
     skin_clean_img, clean_metrics = clean_eye_region_skin_texture(
@@ -749,6 +762,7 @@ def refine_job_eyes(
         "right": fits["right"].to_dict(),
         "geometry_metrics": geom_metrics,
         "texture_cleanup": clean_metrics,
+        "custom_eye_texture": custom_tex_info,
         "pupil_targets": pupil_meta,
         "eyelid_diagnostics": eyelid_diag,
         "eyelid_targets": eyelid_all_names,

@@ -308,6 +308,43 @@ class Handler(BaseHTTPRequestHandler):
                 if len(data)!=n:return self.error(400)
                 import rig_service
                 return rig_service.package(self,rig[1],rig[2],rig[3],data)
+            eye_tex=re.fullmatch(r'/api/eye/([a-f0-9]{32})/texture(/clear)?',u)
+            if eye_tex:
+                jid,is_clear=eye_tex[1],bool(eye_tex[2])
+                with pipe.LOCK:
+                    rec=pipe.records.get(jid)
+                    if not rec or rec.get('status')!='done' or rec.get('mode')!='face':
+                        return self.error(404,'Complete a face mesh job before uploading a custom eye texture.')
+                job_dir=pipe.JOBS/jid
+                if not pipe._local(job_dir,directory=True):return self.error(404)
+                tex_p=job_dir/'custom-eye-texture.png'
+                if is_clear:
+                    if n>4096:return self.error(413)
+                    if n:self.rfile.read(n)
+                    if pipe._local(tex_p):tex_p.unlink()
+                    return self.reply(200,{'ok':True,'hasCustomTexture':False})
+                if n<=0 or n>16*1024*1024:return self.error(413 if n>16*1024*1024 else 400)
+                ctype=self.headers.get_content_type()
+                if ctype not in ('image/png','image/jpeg','image/webp','application/octet-stream'):
+                    return self.error(415,'Upload a PNG, JPG, or WebP eye texture.')
+                raw_img=self.rfile.read(n)
+                if len(raw_img)!=n:return self.error(400)
+                try:
+                    import io as _io
+                    from PIL import Image as _Img
+                    with _Img.open(_io.BytesIO(raw_img)) as im:
+                        im.load()
+                        w,h=im.size
+                        if w<64 or h<64 or w>8192 or h>8192:
+                            return self.error(422,'Eye texture must be between 64x64 and 8192x8192 pixels.')
+                        rgb_im=im.convert('RGB')
+                        tmp_p=job_dir/'.custom-eye-texture.png.tmp'
+                        rgb_im.save(tmp_p,format='PNG')
+                        tmp_p.replace(tex_p)
+                except Exception:
+                    return self.error(422,'Invalid image file. Upload a valid PNG, JPG, or WebP eye texture.')
+                layout='dual_eye' if (w/max(h,1))>=1.45 else 'single_eye'
+                return self.reply(200,{'ok':True,'hasCustomTexture':True,'width':w,'height':h,'layout':layout})
             eye_ep=re.fullmatch(r'/api/eye/([a-f0-9]{32})/(refine|revert|config)',u)
             if eye_ep:
                 if n>32768:return self.error(413)
@@ -389,16 +426,24 @@ class Handler(BaseHTTPRequestHandler):
             source=BASE/'presets'/'expressions.json'
             if not pipe.plain_local(source) or source.stat().st_size>131072:return self.error(404)
             return self.reply(200,source.read_bytes())
+        eye_tex_get=re.fullmatch(r'/api/eye/([a-f0-9]{32})/texture',u)
+        if eye_tex_get:
+            jid=eye_tex_get[1]
+            with pipe.LOCK:rec=pipe.records.get(jid)
+            if not rec or rec.get('status')!='done':return self.error(404)
+            tex_p=pipe.JOBS/jid/'custom-eye-texture.png'
+            if not pipe._local(tex_p):return self.error(404)
+            return self.file(tex_p)
         eye_get=re.fullmatch(r'/api/eye/([a-f0-9]{32})/state',u)
         if eye_get:
             jid=eye_get[1]
             with pipe.LOCK:rec=pipe.records.get(jid)
             if not rec or rec.get('status')!='done':return self.error(404)
             job_dir=pipe.JOBS/jid
-            cfg_p=job_dir/'eye-config.json';rep_p=job_dir/'eye-report.json';bef_p=job_dir/'eye-before.glb'
+            cfg_p=job_dir/'eye-config.json';rep_p=job_dir/'eye-report.json';bef_p=job_dir/'eye-before.glb';tex_p=job_dir/'custom-eye-texture.png'
             cfg=json.loads(cfg_p.read_text('utf-8')) if pipe._local(cfg_p) else None
             rep=json.loads(rep_p.read_text('utf-8')) if pipe._local(rep_p) else None
-            return self.reply(200,{'applied':bool(rep and rep.get('applied')),'hasBefore':pipe._local(bef_p),'config':cfg,'report':rep})
+            return self.reply(200,{'applied':bool(rep and rep.get('applied')),'hasBefore':pipe._local(bef_p),'hasCustomTexture':pipe._local(tex_p),'config':cfg,'report':rep})
         one=re.fullmatch(r'/api/jobs/([a-f0-9]{32})',u)
         if one:
             with pipe.LOCK:r=pipe.records.get(one[1],{}).copy()

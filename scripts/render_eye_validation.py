@@ -108,9 +108,8 @@ def _setup_studio_lighting(azimuth_deg: float = -38.0, elev_deg: float = 28.0, h
         lz = dist * math.sin(el_r)
         ldata = bpy.data.lights.new(name=name, type="AREA")
         ldata.energy = energy
-        ldata.shape = "RECTANGLE"
+        ldata.shape = "DISK"
         ldata.size = size
-        ldata.size_y = size * 0.72
         ldata.color = color
         lobj = bpy.data.objects.new(name=name, object_data=ldata)
         bpy.context.collection.objects.link(lobj)
@@ -120,12 +119,13 @@ def _setup_studio_lighting(azimuth_deg: float = -38.0, elev_deg: float = 28.0, h
         lights.append(lobj)
         return lobj
 
-    # Primary studio softbox (creates crisp natural rectangular corneal catchlight!)
-    add_area("KeySoftbox", azimuth_deg, elev_deg, 0.95, 52.0, 0.30, (1.0, 0.97, 0.93))
-    # Subtle fill softbox on opposite side
-    add_area("FillSoftbox", -azimuth_deg * 0.85, 12.0, 1.15, 14.0, 0.55, (0.86, 0.92, 1.0))
+    # Primary studio beauty-dish softbox (natural organic circular catchlight, never rigid twin squares!)
+    add_area("KeySoftbox", azimuth_deg, elev_deg, 0.92, 58.0, 0.24, (1.0, 0.97, 0.93))
+    # Broad, low-glare fill bounce that rotates with the studio rig (soft ambient fill without pinned secondary square)
+    fill_obj = add_area("FillSoftbox", -azimuth_deg * 0.70, 14.0, 1.35, 16.0, 0.95, (0.88, 0.93, 1.0))
+    fill_obj.visible_glossy = False
     # Gentle rim light
-    add_area("RimLight", 145.0, 32.0, 1.10, 18.0, 0.40, (0.94, 0.97, 1.0))
+    add_area("RimLight", 145.0, 32.0, 1.10, 18.0, 0.42, (0.94, 0.97, 1.0))
     return lights
 
 
@@ -222,35 +222,76 @@ def _enhance_cycles_ocular_materials(objs: dict[str, bpy.types.Object], clay_mod
                 bsdf.inputs["Base Color"].default_value = (0.22, 0.20, 0.19, 1.0)
                 bsdf.inputs["Roughness"].default_value = 0.45
             else:
-                bsdf.inputs["Roughness"].default_value = 0.50
+                bsdf.inputs["Roughness"].default_value = 0.36
                 if "Specular IOR Level" in bsdf.inputs:
-                    bsdf.inputs["Specular IOR Level"].default_value = 0.16
+                    bsdf.inputs["Specular IOR Level"].default_value = 0.22
         elif lname == "eyes" or lname.startswith("eyes"):
             if clay_mode:
                 for link in list(bsdf.inputs["Base Color"].links):
                     nt.links.remove(link)
                 bsdf.inputs["Base Color"].default_value = (0.78, 0.76, 0.74, 1.0)
                 bsdf.inputs["Roughness"].default_value = 0.45
+                out_node = next((n for n in nt.nodes if n.type == "OUTPUT_MATERIAL"), None)
+                if out_node:
+                    nt.links.new(bsdf.outputs["BSDF"], out_node.inputs["Surface"])
             else:
-                # Inner eyeball: matte/diffuse stromal & pupil backing so ONLY outer Clear cornea (IOR 1.376)
-                # creates crisp reflections (eliminates double-catchlight on inner pupil disc!)
-                # Mask Subsurface Weight by albedo luminance so sclera gets living SSS while pupil stays jet-black!
-                bsdf.inputs["Roughness"].default_value = 0.86
+                # 1. Matte stromal/scleral backing so ONLY the outer refractive cornea creates catchlights
+                bsdf.inputs["Roughness"].default_value = 0.82
                 if "Specular IOR Level" in bsdf.inputs:
-                    bsdf.inputs["Specular IOR Level"].default_value = 0.02
-                base_links = bsdf.inputs["Base Color"].links
-                if base_links and "Subsurface Weight" in bsdf.inputs and not any(n.name == "PupilSSSMask" for n in nt.nodes):
+                    bsdf.inputs["Specular IOR Level"].default_value = 0.01
+                # Boost baked iris stromal normal map relief for crisp 3D crypt & fiber shading
+                for nd in nt.nodes:
+                    if nd.type == "NORMAL_MAP":
+                        nd.inputs["Strength"].default_value = 1.85
+                out_node = next((n for n in nt.nodes if n.type == "OUTPUT_MATERIAL"), None)
+                base_links = list(bsdf.inputs["Base Color"].links)
+                if base_links and out_node and not any(n.name == "EyeLidAO" for n in nt.nodes):
                     tex_out = base_links[0].from_socket
+                    # 2. Genuine upper/lower eyelid cast Ambient Occlusion shadow on sclera & upper iris!
+                    ao_n = nt.nodes.new("ShaderNodeAmbientOcclusion")
+                    ao_n.name = "EyeLidAO"
+                    ao_n.samples = 16
+                    ao_n.inputs["Distance"].default_value = 0.022
+                    ao_n.only_local = False
+                    ao_pow = nt.nodes.new("ShaderNodeMath")
+                    ao_pow.operation = "POWER"
+                    ao_pow.inputs[1].default_value = 1.65
+                    ao_mix = nt.nodes.new("ShaderNodeMix")
+                    ao_mix.data_type = "RGBA"
+                    ao_mix.blend_type = "MULTIPLY"
+                    ao_mix.inputs["Factor"].default_value = 0.92
+                    nt.links.new(ao_n.outputs["AO"], ao_pow.inputs[0])
+                    nt.links.new(tex_out, ao_mix.inputs["A"])
+                    nt.links.new(ao_pow.outputs["Value"], ao_mix.inputs["B"])
+                    nt.links.new(ao_mix.outputs["Result"], bsdf.inputs["Base Color"])
+
+                    # 3. Luminance-masked SSS (living warm sclera & opposing-hemisphere iris glow, ZERO on pupil!)
                     rgb2bw = nt.nodes.new("ShaderNodeRGBToBW")
                     rgb2bw.name = "PupilSSSMask"
-                    mrange = nt.nodes.new("ShaderNodeMapRange")
-                    mrange.inputs["From Min"].default_value = 0.25
-                    mrange.inputs["From Max"].default_value = 0.72
-                    mrange.inputs["To Min"].default_value = 0.0
-                    mrange.inputs["To Max"].default_value = 0.24
                     nt.links.new(tex_out, rgb2bw.inputs["Color"])
-                    nt.links.new(rgb2bw.outputs["Val"], mrange.inputs["Value"])
-                    nt.links.new(mrange.outputs["Result"], bsdf.inputs["Subsurface Weight"])
+                    if "Subsurface Weight" in bsdf.inputs:
+                        mrange = nt.nodes.new("ShaderNodeMapRange")
+                        mrange.inputs["From Min"].default_value = 0.04
+                        mrange.inputs["From Max"].default_value = 0.65
+                        mrange.inputs["To Min"].default_value = 0.0
+                        mrange.inputs["To Max"].default_value = 0.28
+                        nt.links.new(rgb2bw.outputs["Val"], mrange.inputs["Value"])
+                        nt.links.new(mrange.outputs["Result"], bsdf.inputs["Subsurface Weight"])
+
+                    # 4. Abyssal light-absorbing pure black optical pupil void (zero grey diffuse bounce!)
+                    pupil_mask = nt.nodes.new("ShaderNodeMapRange")
+                    pupil_mask.inputs["From Min"].default_value = 0.004
+                    pupil_mask.inputs["From Max"].default_value = 0.026
+                    pupil_mask.inputs["To Min"].default_value = 0.0
+                    pupil_mask.inputs["To Max"].default_value = 1.0
+                    black_bsdf = nt.nodes.new("ShaderNodeBsdfDiffuse")
+                    black_bsdf.inputs["Color"].default_value = (0.0, 0.0, 0.0, 1.0)
+                    mix_sh = nt.nodes.new("ShaderNodeMixShader")
+                    nt.links.new(rgb2bw.outputs["Val"], pupil_mask.inputs["Value"])
+                    nt.links.new(pupil_mask.outputs["Result"], mix_sh.inputs["Fac"])
+                    nt.links.new(black_bsdf.outputs["BSDF"], mix_sh.inputs[1])
+                    nt.links.new(bsdf.outputs["BSDF"], mix_sh.inputs[2])
+                    nt.links.new(mix_sh.outputs["Shader"], out_node.inputs["Surface"])
                 if "Subsurface Scale" in bsdf.inputs:
                     bsdf.inputs["Subsurface Scale"].default_value = 0.0045
                 if "Subsurface Radius" in bsdf.inputs:
@@ -262,7 +303,9 @@ def _enhance_cycles_ocular_materials(objs: dict[str, bpy.types.Object], clay_mod
                 bsdf.inputs["Base Color"].default_value = (0.80, 0.76, 0.72, 1.0)
                 bsdf.inputs["Roughness"].default_value = 0.52
             else:
-                bsdf.inputs["Roughness"].default_value = 0.48
+                bsdf.inputs["Roughness"].default_value = 0.56
+                if "Specular IOR Level" in bsdf.inputs:
+                    bsdf.inputs["Specular IOR Level"].default_value = 0.28
                 if "Subsurface Weight" in bsdf.inputs:
                     bsdf.inputs["Subsurface Weight"].default_value = 0.14
                 if "Subsurface Scale" in bsdf.inputs:

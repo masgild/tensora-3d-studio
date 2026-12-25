@@ -139,15 +139,39 @@ def main() -> None:
             p_glb.write_bytes(b"".join(rig_delivery.portable_chunks(fp, copy.deepcopy(doc), origin, None)))
 
         rdir = c_out / "renders"
-        # Also render compact frontal + ultra-macro eye view for reference comparison!
+        # Render full eye validation (pupil dilation, moving-light catchlights, untextured clay!) on example_c,
+        # and compact frontal + ultra-macro eye view on user_blue!
+        eye_mode = "full" if key == "example_c" else "compact"
         subprocess.run(
             [
                 str(BLENDER_BIN), "--background", "--python",
                 str(ROOT / "scripts" / "render_eye_validation.py"), "--",
-                "--glb", str(p_glb), "--out", str(rdir / "eye_compact"), "--mode", "compact",
+                "--glb", str(p_glb), "--out", str(rdir / "eye_compact"), "--mode", eye_mode,
+                "--presets", str(ROOT / "presets" / "expressions.json"),
             ],
             check=True, capture_output=True, text=True,
         )
+        if key == "example_c":
+            ec = rdir / "eye_compact"
+            _make_grid(
+                [
+                    (ec / "06_pupil_min.png", "Constricted (~2.0 mm)"),
+                    (ec / "01_macro_left_eye.png", "Neutral (~3.6 mm)"),
+                    (ec / "07_pupil_max.png", "Dilated (~7.8 mm)"),
+                ],
+                c_out / f"{key}_pupil_sheet.png",
+                cols=3, cell_w=540, cell_h=400,
+            )
+            _make_grid(
+                [
+                    (ec / "16_light_left.png", "Light Left (-58°)"),
+                    (ec / "17_light_top.png", "Light Top (0°/+52°)"),
+                    (ec / "18_light_right.png", "Light Right (+58°)"),
+                    (ec / "19_untextured_clay_macro.png", "Untextured Clay Macro (Cornea + Lids + Lashes)"),
+                ],
+                c_out / f"{key}_lighting_and_clay_sheet.png",
+                cols=4, cell_w=480, cell_h=400,
+            )
         proc = subprocess.run(
             [
                 str(BLENDER_BIN), "--background", "--python",
