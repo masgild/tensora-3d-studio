@@ -1,8 +1,0 @@
-{
-  "backend": "OPTIX",
-  "rest_png": "/home/acoin/Desktop/project/tensora-3d-studio/assets/wrinkle_rig/renders/smoke/smoke_rest.png",
-  "expr_png": "/home/acoin/Desktop/project/tensora-3d-studio/assets/wrinkle_rig/renders/smoke/smoke_expr.png",
-  "w_02_glabella": 1.0,
-  "w_04_crows_feet_L": 0.9526855945587158,
-  "w_07_nasolabial_L": 0.9051138758659363
-}
