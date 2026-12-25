@@ -152,7 +152,8 @@ export function attachRig(model,data,camera,canvas,schedule,onPick,frame){
  });
  solve();
  return {parts,names,joints:joints.slice(0,count).map(x=>x.name),jointCount:joints.length,exprCount:m.expressionCount,
-  pupilStart:m.pupilTargetStart??-1,pupilNames:m.pupilTargetNames??[],angles,weights,select,focus,bones,deform,
+  pupilStart:m.pupilTargetStart??-1,pupilNames:m.pupilTargetNames??[],
+  eyelidStart:m.eyelidTargetStart??-1,eyelidNames:m.eyelidTargetNames??[],angles,weights,select,focus,bones,deform,
   state:()=>({rotation,translation,weights}),dispose(){
    abort.abort();select();
    for(const p of packs.values())for(const g of p.geoms){

@@ -43,6 +43,7 @@ export function eyeDesk({ req, viewport, safe, toast, currentItem, reloadModel, 
       sclera_vascular: +$('eyeScleraVasc').value / 100,
       sclera_redness: +$('eyeScleraRed').value / 100,
       eyelid_contact: +$('eyeLidContact').value / 100,
+      gaze_eyelid_follow: $('eyeGazeFollow').checked,
       texture_cleanup: +$('eyeTexCleanup').value / 100,
       include_eyelashes: $('eyeLashes').checked,
       include_tear_meniscus: $('eyeMeniscus').checked,
@@ -65,6 +66,8 @@ export function eyeDesk({ req, viewport, safe, toast, currentItem, reloadModel, 
     $('eyeGazePitchOut').textContent = $('eyeGazePitch').value + '°';
     $('eyeFocusDistOut').textContent = (+$('eyeFocusDist').value).toFixed(2) + ' m';
     $('eyeBlinkOut').textContent = $('eyeBlink').value + '%';
+    $('eyeBlinkLOut').textContent = $('eyeBlinkL').value + '%';
+    $('eyeBlinkROut').textContent = $('eyeBlinkR').value + '%';
     $('eyeSquintOut').textContent = $('eyeSquint').value + '%';
     $('eyeLidContactOut').textContent = $('eyeLidContact').value + '%';
     $('eyeTexCleanupOut').textContent = $('eyeTexCleanup').value + '%';
@@ -86,7 +89,12 @@ export function eyeDesk({ req, viewport, safe, toast, currentItem, reloadModel, 
       focusDistance: +$('eyeFocusDist').value,
       binocularFixation: $('eyeBinocular').checked,
       liveSaccades: $('eyeLiveSaccades').checked,
-      liveAnim: Math.abs(+$('eyeGazeYaw').value) > 0.1 || Math.abs(+$('eyeGazePitch').value) > 0.1 || +$('eyeFocusDist').value < 2.4 || $('eyeLiveSaccades').checked,
+      gazeLidFollow: $('eyeGazeFollow').checked,
+      autoBlink: $('eyeAutoBlink').checked,
+      blinkLeft: +$('eyeBlinkL').value / 100,
+      blinkRight: +$('eyeBlinkR').value / 100,
+      squint: +$('eyeSquint').value / 100,
+      liveAnim: Math.abs(+$('eyeGazeYaw').value) > 0.1 || Math.abs(+$('eyeGazePitch').value) > 0.1 || +$('eyeFocusDist').value < 2.4 || $('eyeLiveSaccades').checked || $('eyeAutoBlink').checked || +$('eyeBlinkL').value > 0 || +$('eyeBlinkR').value > 0 || +$('eyeSquint').value > 0,
     });
   }
 
@@ -128,8 +136,16 @@ export function eyeDesk({ req, viewport, safe, toast, currentItem, reloadModel, 
     $('eyeCompareBtn').textContent = comparingBefore ? 'Show Refined Eyes' : 'Compare Before';
     if (applied && report.left) {
       $('eyeStatus').textContent = `Refined (${report.elapsed_s}s) · ${report.left.appearance.eye_hue_category} · Iris ${report.left.iris_diameter_mm} mm · Penetration ${report.geometry_metrics?.left?.penetration_after_mm ?? 0} mm`;
+      const ed = report.eyelid_diagnostics?.sides?.left;
+      const b100 = ed?.blink_stages?.blink_100;
+      const combos = report.eyelid_diagnostics?.combinations || {};
+      const maxComboPen = Math.max(0, ...Object.values(combos).map(c => c.penetration_after_mm ?? 0));
+      if (ed && b100) {
+        $('eyeCollisionDiag').textContent = `Blink100 Gap ${b100.aperture_gap_mm} mm · Penetration ${b100.penetration_mm} mm · Thickness ${b100.eyelid_thickness_mm} mm · Canthal Drift ${b100.canthal_drift_mm} mm · 9 Combos Max Pen ${maxComboPen} mm`;
+      }
     } else {
       $('eyeStatus').textContent = 'Optional post-GNM ocular geometry, iris/sclera, pupil, lashes & cornea refinement.';
+      $('eyeCollisionDiag').textContent = 'Collision diagnostics available after Eye Refinement.';
     }
     updateOutputs();
     pushLiveViewer();
@@ -158,6 +174,7 @@ export function eyeDesk({ req, viewport, safe, toast, currentItem, reloadModel, 
     'eyePupilL', 'eyePupilR', 'eyeAutoPupil', 'eyeIllum',
     'eyeCorneaRefl', 'eyeCorneaRefr', 'eyeLightAz',
     'eyeGazeYaw', 'eyeGazePitch', 'eyeFocusDist', 'eyeBinocular', 'eyeLiveSaccades',
+    'eyeGazeFollow', 'eyeAutoBlink',
   ];
   for (const id of liveIds) {
     $(id).addEventListener('input', () => {
@@ -177,15 +194,25 @@ export function eyeDesk({ req, viewport, safe, toast, currentItem, reloadModel, 
     });
   }
 
-  // Blink & Squint preview sliders drive GNM expression presets interactively
-  async function previewExpression() {
+  // Curved Blink, Independent L/R Closure, Trigger Blink & Squint preview sliders
+  async function ensureRigAndPush() {
     updateOutputs();
-    const blink = +$('eyeBlink').value / 100;
-    const squint = +$('eyeSquint').value / 100;
-    await openRigForEye?.(blink, squint);
+    await openRigForEye?.();
+    pushLiveViewer();
   }
-  $('eyeBlink').addEventListener('input', safe(previewExpression));
-  $('eyeSquint').addEventListener('input', safe(previewExpression));
+  $('eyeBlink').addEventListener('input', safe(async () => {
+    $('eyeBlinkL').value = $('eyeBlink').value;
+    $('eyeBlinkR').value = $('eyeBlink').value;
+    await ensureRigAndPush();
+  }));
+  $('eyeBlinkL').addEventListener('input', safe(ensureRigAndPush));
+  $('eyeBlinkR').addEventListener('input', safe(ensureRigAndPush));
+  $('eyeSquint').addEventListener('input', safe(ensureRigAndPush));
+  $('eyeTriggerBlink').onclick = safe(async () => {
+    await openRigForEye?.();
+    pushLiveViewer();
+    viewport()?.triggerBlink?.($('eyeBlinkType').value);
+  });
 
   $('eyeApply').onclick = safe(async () => {
     const rec = currentItem();

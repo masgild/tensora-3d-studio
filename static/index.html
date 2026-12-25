@@ -54,12 +54,17 @@
  <div class="rigAmount"><label for="eyeLightAz">Light Angle</label><input type="range" id="eyeLightAz" min="-120" max="120" step="1" value="-44"><output id="eyeLightAzOut">-44°</output></div>
  <div class="between rigHead"><h2>Gaze &amp; Eyelids</h2></div>
  <div class="rigRow checks"><label><input type="checkbox" id="eyeBinocular" checked>Convergence</label><label><input type="checkbox" id="eyeLiveSaccades">Live Saccades</label></div>
+ <div class="rigRow checks"><label><input type="checkbox" id="eyeGazeFollow" checked>Gaze Lid Follow</label><label><input type="checkbox" id="eyeAutoBlink">Natural Blinks</label></div>
  <div class="rigAmount"><label for="eyeGazeYaw">Gaze H</label><input type="range" id="eyeGazeYaw" min="-32" max="32" step="1" value="0"><output id="eyeGazeYawOut">0°</output></div>
  <div class="rigAmount"><label for="eyeGazePitch">Gaze V</label><input type="range" id="eyeGazePitch" min="-22" max="22" step="1" value="0"><output id="eyeGazePitchOut">0°</output></div>
  <div class="rigAmount"><label for="eyeFocusDist">Fixation</label><input type="range" id="eyeFocusDist" min="0.25" max="4.0" step="0.05" value="2.5"><output id="eyeFocusDistOut">2.50 m</output></div>
  <div class="rigAmount"><label for="eyeBlink">Blink</label><input type="range" id="eyeBlink" min="0" max="100" step="1" value="0"><output id="eyeBlinkOut">0%</output></div>
+ <div class="rigAmount"><label for="eyeBlinkL">Left Close</label><input type="range" id="eyeBlinkL" min="0" max="100" step="1" value="0"><output id="eyeBlinkLOut">0%</output></div>
+ <div class="rigAmount"><label for="eyeBlinkR">Right Close</label><input type="range" id="eyeBlinkR" min="0" max="100" step="1" value="0"><output id="eyeBlinkROut">0%</output></div>
+ <div class="rigRow"><select id="eyeBlinkType" aria-label="Blink type"><option value="spontaneous">Spontaneous</option><option value="voluntary">Voluntary</option><option value="double">Double Blink</option><option value="slow">Slow Blink</option><option value="partial">Partial Blink</option><option value="wink_left">Wink Left</option><option value="wink_right">Wink Right</option><option value="reflexive">Reflexive</option></select><button id="eyeTriggerBlink">Blink</button></div>
  <div class="rigAmount"><label for="eyeSquint">Squint</label><input type="range" id="eyeSquint" min="0" max="100" step="1" value="0"><output id="eyeSquintOut">0%</output></div>
- <div class="between rigHead"><h2>Contact &amp; Cleanup</h2></div>
+ <div class="between rigHead"><h2>Contact &amp; Diagnostics</h2></div>
+ <p id="eyeCollisionDiag" class="sub">Collision diagnostics available after Eye Refinement.</p>
  <div class="rigAmount"><label for="eyeLidContact">Lid Contact</label><input type="range" id="eyeLidContact" min="0" max="100" step="1" value="85"><output id="eyeLidContactOut">85%</output></div>
  <div class="rigAmount"><label for="eyeTexCleanup">Skin Clean</label><input type="range" id="eyeTexCleanup" min="0" max="100" step="1" value="85"><output id="eyeTexCleanupOut">85%</output></div>
  <div class="rigRow checks"><label><input type="checkbox" id="eyeLashes" checked>3D Eyelashes</label><label><input type="checkbox" id="eyeMeniscus" checked>Tear Meniscus</label></div>

@@ -157,11 +157,12 @@ class TestOcularReconstructionAndDetails(unittest.TestCase):
                 gnm = doc["extras"]["gnm"]
                 self.assertEqual(gnm["expressionCount"], 383)
                 self.assertEqual(gnm["pupilTargetStart"], 636)
+                self.assertEqual(gnm["eyelidTargetStart"], 640)
                 self.assertEqual(len(doc["meshes"]), 6)
                 for m in doc["meshes"]:
-                    self.assertEqual(len(m["extras"]["targetNames"]), 640)
+                    self.assertEqual(len(m["extras"]["targetNames"]), 661)
                     self.assertEqual(m["extras"]["targetNames"][382], "pupils_000")
-                    self.assertEqual(m["extras"]["targetNames"][636:], list(eye_details.PUPIL_TARGET_NAMES))
+                    self.assertEqual(m["extras"]["targetNames"][636:640], list(eye_details.PUPIL_TARGET_NAMES))
                 # Verify portable_chunks compacts cleanly
                 portable = b"".join(rig_delivery.portable_chunks(fp, copy.deepcopy(doc), origin, None))
                 p_glb = Path(td) / "portable.glb"

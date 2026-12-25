@@ -149,3 +149,65 @@ export class GazeBehavior {
   }
 }
 
+export const BLINK_PROFILES = {
+  spontaneous: { closeS: 0.078, holdS: 0.032, openS: 0.125, ampL: 1.0, ampR: 1.0, gap2: 0 },
+  voluntary: { closeS: 0.095, holdS: 0.045, openS: 0.145, ampL: 1.0, ampR: 1.0, gap2: 0 },
+  double: { closeS: 0.072, holdS: 0.026, openS: 0.105, ampL: 1.0, ampR: 1.0, gap2: 0.14 },
+  slow: { closeS: 0.135, holdS: 0.065, openS: 0.210, ampL: 1.0, ampR: 1.0, gap2: 0 },
+  partial: { closeS: 0.068, holdS: 0.018, openS: 0.105, ampL: 0.68, ampR: 0.68, gap2: 0 },
+  wink_left: { closeS: 0.092, holdS: 0.085, openS: 0.140, ampL: 1.0, ampR: 0.08, gap2: 0 },
+  wink_right: { closeS: 0.092, holdS: 0.085, openS: 0.140, ampL: 0.08, ampR: 1.0, gap2: 0 },
+  reflexive: { closeS: 0.052, holdS: 0.048, openS: 0.132, ampL: 1.0, ampR: 1.0, gap2: 0 },
+};
+
+export function evaluateBlinkEnvelope(tRel, prof) {
+  const single = (t) => {
+    if (t <= 0) return 0;
+    if (t < prof.closeS) {
+      const u = t / Math.max(prof.closeS, 1e-4);
+      return u * u * Math.pow(3 - 2 * u, 0.85);
+    }
+    t -= prof.closeS;
+    if (t < prof.holdS) return 1;
+    t -= prof.holdS;
+    if (t < prof.openS) {
+      const u = t / Math.max(prof.openS, 1e-4);
+      return Math.max(0, 1 - u * u * (3 - 2 * u));
+    }
+    return 0;
+  };
+  let v = single(tRel);
+  if (prof.gap2 > 0) {
+    v = Math.max(v, single(tRel - (prof.closeS + prof.holdS + prof.openS + prof.gap2)));
+  }
+  return [v * prof.ampL, v * prof.ampR];
+}
+
+export class BlinkScheduler {
+  constructor() {
+    this.time = 0;
+    this.activeStart = -10;
+    this.activeProf = BLINK_PROFILES.spontaneous;
+    this.nextBlink = this._sampleInterval();
+  }
+  _sampleInterval() {
+    // Non-periodic log-normal spontaneous blink interval (~1.6..6.8 s)
+    const u1 = Math.max(1e-6, Math.random()), u2 = Math.random();
+    const z = Math.sqrt(-2 * Math.log(u1)) * Math.cos(2 * Math.PI * u2);
+    return clamp(Math.exp(Math.log(3.5) + 0.42 * z), 1.4, 7.6);
+  }
+  trigger(kind = 'spontaneous') {
+    this.activeProf = BLINK_PROFILES[kind] || BLINK_PROFILES.spontaneous;
+    this.activeStart = this.time;
+  }
+  step(dtSec, autoBlink) {
+    this.time += clamp(dtSec, 0.001, 0.12);
+    if (autoBlink && this.time >= this.nextBlink) {
+      const r = Math.random();
+      this.trigger(r < 0.09 ? 'double' : r < 0.22 ? 'partial' : 'spontaneous');
+      this.nextBlink = this.time + this._sampleInterval();
+    }
+    return evaluateBlinkEnvelope(this.time - this.activeStart, this.activeProf);
+  }
+}
+

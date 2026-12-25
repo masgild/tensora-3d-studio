@@ -2,7 +2,7 @@ import * as T from 'three';
 import {attachRig} from './rig.js';
 import {decode,release,framing,angles} from './model.js';
 import {display} from './finish.js';
-import {PupilDynamics,GazeBehavior,solveBinocularGaze} from './eyes.js';
+import {PupilDynamics,GazeBehavior,BlinkScheduler,solveBinocularGaze} from './eyes.js';
 
 const limit = (v,a,b)=>Math.min(b,Math.max(a,v));
 const angleDistance = d=>Math.atan2(Math.sin(d),Math.cos(d));
@@ -42,6 +42,7 @@ export function createViewport(container,{onChange=()=>{},onError=()=>{}}={}){
   let raf=0,previous=0,inFrame=true;
   const pupilSim=new PupilDynamics();
   const gazeSim=new GazeBehavior();
+  const blinkSim=new BlinkScheduler();
   const eyeState={
     autoPupil:false,
     pupilLeftMm:3.6,
@@ -59,7 +60,17 @@ export function createViewport(container,{onChange=()=>{},onError=()=>{}}={}){
     binocularFixation:true,
     liveSaccades:false,
     liveAnim:false,
+    blinkLeft:0.0,
+    blinkRight:0.0,
+    squint:0.0,
+    gazeLidFollow:true,
+    gazeFollowStrength:1.0,
+    autoBlink:false,
   };
+  function triggerBlink(kind='spontaneous'){
+    blinkSim.trigger(kind);
+    schedule();
+  }
   function computeLightDir(){
     const az=eyeState.lightAzimuthDeg*Math.PI/180, el=eyeState.lightElevDeg*Math.PI/180;
     const ce=Math.cos(el);
@@ -100,9 +111,13 @@ export function createViewport(container,{onChange=()=>{},onError=()=>{}}={}){
         setP(curL,pm.left,rig.pupilStart,rig.pupilStart+1);
         setP(curR,pm.right,rig.pupilStart+2,rig.pupilStart+3);
       }
-      if(eyeState.liveAnim || eyeState.liveSaccades){
+      if(eyeState.liveAnim || eyeState.liveSaccades || eyeState.autoBlink || eyeState.blinkLeft>0 || eyeState.blinkRight>0 || eyeState.squint>0){
         const [gy,gp]=gazeSim.step(dtSec,eyeState.gazeYawDeg,eyeState.gazePitchDeg,eyeState.liveSaccades);
+        const [abL,abR]=blinkSim.step(dtSec,eyeState.autoBlink);
+        const curBlinkL=limit(Math.max(eyeState.blinkLeft,abL),0,1);
+        const curBlinkR=limit(Math.max(eyeState.blinkRight,abR),0,1);
         const li=rig.joints.indexOf('left_eye'), ri=rig.joints.indexOf('right_eye');
+        let avgPitch=gp;
         if(li>=0&&ri>=0){
           const lc=meta?.left?.rotation_center_mm?.map(x=>x/1000)||[0.031,0.303,0.099];
           const rc=meta?.right?.rotation_center_mm?.map(x=>x/1000)||[-0.031,0.303,0.099];
@@ -113,7 +128,36 @@ export function createViewport(container,{onChange=()=>{},onError=()=>{}}={}){
           const sol=eyeState.binocularFixation?solveBinocularGaze(tgt,lc,rc):{left:{pitch:gp,yaw:gy},right:{pitch:gp,yaw:gy}};
           rig.angles[li][0]=sol.left.pitch;rig.angles[li][1]=sol.left.yaw;
           rig.angles[ri][0]=sol.right.pitch;rig.angles[ri][1]=sol.right.yaw;
+          avgPitch=0.5*(sol.left.pitch+sol.right.pitch);
           dirty=true;
+        }
+        // Drive curved spherical eyelid morph targets + mid-arc corrective + gaze follow + combination correctives!
+        if(rig.eyelidStart>=0 && rig.eyelidNames?.length){
+          const setNamed=(name,val)=>{
+            const off=rig.eyelidNames.indexOf(name);
+            if(off<0)return;
+            const idx=rig.eyelidStart+off;
+            if(Math.abs(rig.weights[idx]-val)>1e-4){rig.weights[idx]=val;dirty=true;}
+          };
+          const follow=eyeState.gazeLidFollow?limit(eyeState.gazeFollowStrength,0,1.4):0;
+          const gUp=follow*limit(-avgPitch/20,0,1);
+          const gDn=follow*limit(avgPitch/22,0,1);
+          setNamed('eyelidBlinkUpperLeft',curBlinkL);
+          setNamed('eyelidBlinkLowerLeft',curBlinkL);
+          setNamed('eyelidBlinkArcLeft',4*curBlinkL*(1-curBlinkL));
+          setNamed('eyelidBlinkUpperRight',curBlinkR);
+          setNamed('eyelidBlinkLowerRight',curBlinkR);
+          setNamed('eyelidBlinkArcRight',4*curBlinkR*(1-curBlinkR));
+          setNamed('eyelidGazeUpLeft',gUp*(1-curBlinkL));
+          setNamed('eyelidGazeUpRight',gUp*(1-curBlinkR));
+          setNamed('eyelidGazeDownLeft',gDn*(1-curBlinkL));
+          setNamed('eyelidGazeDownRight',gDn*(1-curBlinkR));
+          setNamed('eyelidSquintTightenLeft',eyeState.squint);
+          setNamed('eyelidSquintTightenRight',eyeState.squint);
+          const avgBlink=0.5*(curBlinkL+curBlinkR);
+          setNamed('corrBlinkUpGaze',avgBlink*gUp);
+          setNamed('corrBlinkDownGaze',avgBlink*gDn);
+          setNamed('corrSquintLateralGaze',eyeState.squint*limit(Math.abs(gy)/24,0,1));
         }
       }
       if(dirty) rig.deform();
@@ -166,7 +210,8 @@ export function createViewport(container,{onChange=()=>{},onError=()=>{}}={}){
     shadow.position.set(0,body?-.502:-.513,-.8);
     shadow.material.uniforms.strength.value=(body?.18:.126)*Math.max(0,1-Math.abs(pitch)/.38);
     renderer.render(scene,camera);
-    const eyeNeedsTick=Boolean(model?.eyeMeta&&(eyeState.autoPupil||eyeState.liveSaccades));
+    const blinkActive=(blinkSim.time-blinkSim.activeStart)<1.2;
+    const eyeNeedsTick=Boolean(model?.eyeMeta&&(eyeState.autoPupil||eyeState.liveSaccades||eyeState.autoBlink||blinkActive));
     if(travel || spin || eyeNeedsTick) schedule();
     else previous=0;
   }
@@ -362,5 +407,5 @@ export function createViewport(container,{onChange=()=>{},onError=()=>{}}={}){
     });
     return rig;
   }
-  return {load,home,view,setMode,setShadowRelief,toggleSpin,zoom,dispose,capture,openRig,closeRig,setEyeState,getEyeState,getEyeMeta};
+  return {load,home,view,setMode,setShadowRelief,toggleSpin,zoom,dispose,capture,openRig,closeRig,setEyeState,getEyeState,getEyeMeta,triggerBlink};
 }

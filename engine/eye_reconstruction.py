@@ -441,43 +441,40 @@ def _fit_iris_and_pupil_2d(
     outer_raw = _sample_band(0.76, 0.93, (0.18, 0.13, 0.10))
     limbal_raw = _sample_band(0.90, 1.03, (0.10, 0.09, 0.09))
 
-    # Preserve exact character chromaticity while preventing crushed black irises
-    def _lift_albedo(rgb: tuple[float, float, float], gain: float = 1.18, floor: float = 0.055) -> tuple[float, float, float]:
+    # Preserve exact character iris darkness & chromaticity (never wash out dark-brown eyes!)
+    def _lift_albedo(rgb: tuple[float, float, float], gain: float = 1.06, floor: float = 0.025) -> tuple[float, float, float]:
         arr = np.array(rgb, dtype=np.float64)
         l = 0.299 * arr[0] + 0.587 * arr[1] + 0.114 * arr[2]
-        # Boost dark eyes gently so radial fibers & crypts remain legible under physical lighting
-        scale = gain if l < 0.35 else 1.08
-        out = np.clip(arr * scale, floor, 0.92)
+        # Keep dark espresso eyes genuinely rich & deep while keeping fibers visible
+        scale = 1.04 if l < 0.18 else (1.07 if l < 0.35 else 1.03)
+        out = np.clip(arr * scale, floor, 0.88)
         return (float(out[0]), float(out[1]), float(out[2]))
 
-    iris_inner = _lift_albedo(inner_raw, gain=1.22, floor=0.07)
-    iris_mid = _lift_albedo(mid_raw, gain=1.18, floor=0.06)
-    iris_outer = _lift_albedo(outer_raw, gain=1.10, floor=0.045)
-    # Limbal ring is always slightly darker than mid-stroma
-    iris_limbal = tuple(float(np.clip(min(limbal_raw[i], iris_mid[i] * 0.62), 0.03, 0.55)) for i in range(3))
+    iris_inner = _lift_albedo(inner_raw, gain=1.08, floor=0.032)
+    iris_mid = _lift_albedo(mid_raw, gain=1.05, floor=0.028)
+    iris_outer = _lift_albedo(outer_raw, gain=1.02, floor=0.022)
+    # Limbal ring is always richer & darker than mid-stroma
+    iris_limbal = tuple(float(np.clip(min(limbal_raw[i], iris_mid[i] * 0.48), 0.018, 0.42)) for i in range(3))
 
     # Sample sclera outside iris inside lid opening
     sclera_mask = valid_no_glint & (rr > 1.16 * best_r) & (rr < 2.25 * best_r)
     if sclera_mask.sum() >= 10:
         spx = clean[sclera_mask]
         slum = 0.299 * spx[:, 0] + 0.587 * spx[:, 1] + 0.114 * spx[:, 2]
-        # Take upper quartile of sclera pixels to avoid upper-lid cast shadow
         bright = spx[slum >= np.percentile(slum, 65)]
         s_med = np.median(bright, axis=0)
-        # Keep authentic warm living ivory bounds (never sterile white and never peach/skin-tinted!)
         s_luma = float(0.299 * s_med[0] + 0.587 * s_med[1] + 0.114 * s_med[2])
-        target_luma = float(np.clip(s_luma * 1.08, 0.87, 0.935))
+        target_luma = float(np.clip(s_luma * 1.04, 0.83, 0.895))
         s_norm = s_med * (target_luma / max(s_luma, 1e-4))
-        # Blend 70% toward neutral warm ivory so nearby skin reflection never turns sclera salmon/pink
-        ivory = np.array([0.922, 0.908, 0.884], dtype=np.float64) * (target_luma / 0.908)
-        s_mix = 0.72 * ivory + 0.28 * s_norm
+        ivory = np.array([0.895, 0.878, 0.852], dtype=np.float64) * (target_luma / 0.878)
+        s_mix = 0.78 * ivory + 0.22 * s_norm
         sclera_rgb = (
-            float(np.clip(s_mix[0], 0.86, 0.95)),
-            float(np.clip(s_mix[1], 0.84, 0.94)),
-            float(np.clip(s_mix[2], 0.81, 0.92)),
+            float(np.clip(s_mix[0], 0.82, 0.915)),
+            float(np.clip(s_mix[1], 0.80, 0.900)),
+            float(np.clip(s_mix[2], 0.77, 0.878)),
         )
     else:
-        sclera_rgb = (0.922, 0.908, 0.884)
+        sclera_rgb = (0.895, 0.878, 0.852)
 
     # Estimate eyelash darkness & density from narrow band immediately above upper lid margin
     upper_pts = lid_pts_2d[lid_pts_2d[:, 1] < proj_cy] - np.array([x0, y0])
@@ -617,12 +614,12 @@ def fit_character_eyes(
         r_fitted_eq = float(np.median(np.linalg.norm(sclera_pts - sclera_center_raw, axis=1)))
         eyeball_r = float(np.clip(0.55 * r_socket_est + 0.45 * min(r_fitted_eq, MAX_EYEBALL_RADIUS_MM), MIN_EYEBALL_RADIUS_MM, MAX_EYEBALL_RADIUS_MM))
 
-        # Fit rotation center X, Y to align with character's visible iris/aperture center,
-        # and Z so the anterior sclera sits tangent to the inner eyelid rim (zero floating gap!).
+        # Fit rotation center X, Y strictly to the character's fitted iris center (preserving natural
+        # medial angle-kappa alignment — NEVER drift laterally outward toward mid_x, which causes wall-eyed look!)
         rim_pts = v_mm[topo.eyelid_rim_ordered[side]]
-        # Default 3D center from eyelid rim mid-point and fitted sclera
-        cx = 0.55 * float(iris_pts[:, 0].mean()) + 0.45 * mid_x
-        cy = 0.55 * float(iris_pts[:, 1].mean()) + 0.45 * (0.5 * (up_center_y + lo_center_y))
+        sign_side = 1.0 if side == "left" else -1.0
+        cx = float(iris_pts[:, 0].mean()) - 0.35 * sign_side
+        cy = 0.72 * float(iris_pts[:, 1].mean()) + 0.28 * (0.5 * (up_center_y + lo_center_y))
 
         # Reference photo 2D measurement if available
         iris_r_mm = float(np.clip(np.percentile(np.hypot(iris_pts[:, 0] - iris_pts[:, 0].mean(), iris_pts[:, 1] - iris_pts[:, 1].mean()), 95), MIN_IRIS_DIAMETER_MM * 0.5, MAX_IRIS_DIAMETER_MM * 0.5))
@@ -651,14 +648,14 @@ def fit_character_eyes(
             meas_pupil_r = pupil_r_px * mm_per_px
             neutral_pupil_r_mm = float(np.clip(meas_pupil_r, 1.35, min(2.65, iris_r_mm * 0.46)))
 
-            # Fine-tune optical center X/Y from 2D iris center residual (clamped <= 1.2 mm)
+            # Fine-tune optical center X/Y from 2D iris center residual (clamped <= 0.8 mm,
+            # never pulling laterally outward past fitted iris center!)
             proj_c2d = iris_2d.mean(axis=0)
-            # Note: image +x corresponds to -world_x (viewer's right is character's left in GNM? Let's verify sign!)
             sign_x = 1.0 if (pts2d[topo.lateral_canthus_vid["left"], 0] > pts2d[topo.medial_canthus_vid["left"], 0]) else -1.0
-            dx_mm = float(np.clip((iris_c2d[0] - proj_c2d[0]) * mm_per_px * sign_x, -1.2, 1.2))
-            dy_mm = float(np.clip(-(iris_c2d[1] - proj_c2d[1]) * mm_per_px, -1.0, 1.0))
-            cx += dx_mm * 0.55
-            cy += dy_mm * 0.55
+            dx_mm = float(np.clip((iris_c2d[0] - proj_c2d[0]) * mm_per_px * sign_x, -0.8, 0.8))
+            dy_mm = float(np.clip(-(iris_c2d[1] - proj_c2d[1]) * mm_per_px, -0.7, 0.7))
+            cx += dx_mm * 0.45
+            cy += dy_mm * 0.45
 
         # Solve Z center so rim vertices sit right at the eyeball sphere surface!
         # For each rim point p = (px, py, pz), sphere surface at (px, py) has z = cz + sqrt(R^2 - (px-cx)^2 - (py-cy)^2)
@@ -883,39 +880,41 @@ def refine_eyeball_and_cornea_geometry(
             #    direction toward 0.40 mm contact clearance, fading smoothly to 0 at canthi & outer orbit.
             delta_skin = np.zeros_like(v_mm)
 
-            # Inner eye_sockets + rim anti-penetration
-            check_ids = np.unique(np.concatenate([orb_ids, sock_ids, rim_ids]))
+            # Outer orbital skin + eyelid rim anti-penetration ONLY!
+            # CRITICAL: NEVER push interior back-of-socket (`eye_sockets`) vertices anteriorly,
+            # because GNM's blink expression lowers interior socket vertices behind the lower lid
+            # and pushing them forward would make them poke through the lower cheek during blink!
+            outer_orb_ids = orb_ids[~g["eye_sockets"][orb_ids]]
+            check_ids = np.unique(np.concatenate([outer_orb_ids, rim_ids]))
             d_chk, r_chk, u_chk = _cornea_surface_radius(v_mm[check_ids])
-            # Only apply around the anterior hemisphere near the globe (within R + 4mm)
-            near_globe = (d_chk < r_chk + 3.5) & (u_chk[:, 2] > -0.15)
-            min_clear = np.where(np.isin(check_ids, rim_ids), 0.28, 0.16)
+            near_globe = (d_chk < r_chk + 3.5) & (u_chk[:, 2] > -0.10)
+            min_clear = np.where(np.isin(check_ids, rim_ids), 0.25, 0.18)
             push_out = np.maximum(0.0, (r_chk + min_clear) - d_chk) * near_globe
             delta_skin[check_ids] += u_chk * (push_out * s_val)[:, None]
 
-            # Gentle rim hug for floating lid margins (keep medial/lateral canthi anchored!)
+            # Gentle rim hug for floating lid margins (keep medial/lateral canthi & orbital corners firmly anchored!)
             med_p, lat_p = fit.medial_canthus_mm, fit.lateral_canthus_mm
             d_rim, r_rim, u_rim = _cornea_surface_radius(v_mm[rim_ids])
             d_med = np.linalg.norm(v_mm[rim_ids] - med_p, axis=1)
             d_lat = np.linalg.norm(v_mm[rim_ids] - lat_p, axis=1)
-            canthus_fade = np.clip(np.minimum(d_med, d_lat) / 3.8, 0.0, 1.0)
+            canthus_fade = np.clip((np.minimum(d_med, d_lat) - 1.2) / 4.8, 0.0, 1.0)
             canthus_fade = canthus_fade * canthus_fade * (3.0 - 2.0 * canthus_fade)
-            # Only pull in if gap exceeds 0.85 mm (clamped to max 1.6 mm pull so identity never shifts!)
-            pull_in = np.clip((d_rim - (r_rim + 0.42)), 0.0, 1.6) * (d_rim > r_rim + 0.85) * canthus_fade
-            delta_skin[rim_ids] -= u_rim * (pull_in * 0.72 * s_val)[:, None]
+            # Only pull in if gap genuinely floats (> 1.15 mm), clamped <= 0.9 mm so corners never fold!
+            pull_in = np.clip((d_rim - (r_rim + 0.45)), 0.0, 0.9) * (d_rim > r_rim + 1.15) * canthus_fade
+            delta_skin[rim_ids] -= u_rim * (pull_in * 0.65 * s_val)[:, None]
 
-            # Propagate rim pull smoothly 3 rings outward onto skin using skin adjacency (never moving eyes!)
-            skin_tris = topo.triangles[g["skin"][topo.triangles].all(1)]
+            # Propagate rim pull smoothly 3 rings outward onto OUTER skin only (never moving eyes or deep socket!)
+            outer_skin_mask = g["skin"] & ~g["eye_sockets"]
+            outer_skin_mask[rim_ids] = True
+            skin_tris = topo.triangles[outer_skin_mask[topo.triangles].all(1)]
             e = np.concatenate([skin_tris[:, [0, 1]], skin_tris[:, [1, 2]], skin_tris[:, [2, 0]]])
             adj = coo_matrix((np.ones(len(e)), (e[:, 0], e[:, 1])), shape=(len(v_mm), len(v_mm))).tocsr()
             adj = adj + adj.T
             deg = np.maximum(np.asarray(adj.sum(axis=1)).ravel(), 1.0)
-            pinned_rim = np.zeros(len(v_mm), dtype=bool)
-            pinned_rim[rim_ids] = True
             rim_vals = delta_skin[rim_ids].copy()
             for _ in range(4):
                 smoothed = (adj @ delta_skin) / deg[:, None]
-                # Keep skin-only smooth decay
-                delta_skin = np.where(g["skin"][:, None], 0.42 * delta_skin + 0.58 * smoothed, 0.0)
+                delta_skin = np.where(outer_skin_mask[:, None], 0.42 * delta_skin + 0.58 * smoothed, 0.0)
                 delta_skin[rim_ids] = rim_vals
 
             # Re-verify zero penetration after smoothing!

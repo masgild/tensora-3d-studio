@@ -64,6 +64,8 @@ def _configure_cycles(samples: int = 48, res_x: int = 768, res_y: int = 512) -> 
     scene.cycles.samples = samples
     scene.cycles.use_denoising = True
     scene.cycles.denoiser = "OPENIMAGEDENOISE"
+    if hasattr(scene.cycles, "denoising_use_gpu"):
+        scene.cycles.denoising_use_gpu = False
     scene.cycles.max_bounces = 8
     scene.cycles.transparent_max_bounces = 8
     scene.cycles.transmission_bounces = 8
@@ -91,8 +93,9 @@ def _setup_studio_lighting(azimuth_deg: float = -38.0, elev_deg: float = 28.0, h
     world.use_nodes = True
     bg = world.node_tree.nodes.get("Background")
     if bg:
-        bg.inputs["Color"].default_value = (0.14, 0.145, 0.155, 1.0)
-        bg.inputs["Strength"].default_value = 0.65
+        # Dark studio macro environment so the curved cornea reflects crisp softboxes without washing out the jet-black pupil!
+        bg.inputs["Color"].default_value = (0.032, 0.035, 0.040, 1.0)
+        bg.inputs["Strength"].default_value = 0.45
 
     lights: list[bpy.types.Object] = []
 
@@ -161,7 +164,7 @@ def _enhance_cycles_ocular_materials(objs: dict[str, bpy.types.Object], clay_mod
                         nt.links.remove(link)
                     bsdf.inputs["Alpha"].default_value = 1.0
                 if "Coat Weight" in bsdf.inputs:
-                    bsdf.inputs["Coat Weight"].default_value = 0.35
+                    bsdf.inputs["Coat Weight"].default_value = 0.10
                     bsdf.inputs["Coat Roughness"].default_value = 0.008
                     bsdf.inputs["Coat IOR"].default_value = 1.376
                 mat.blend_method = "BLEND"
@@ -173,8 +176,9 @@ def _enhance_cycles_ocular_materials(objs: dict[str, bpy.types.Object], clay_mod
                 if "Alpha" in bsdf.inputs:
                     bsdf.inputs["Alpha"].default_value = 1.0
             else:
-                # Split by UV.y: lower tear meniscus (v <= 0.5) = wet transparent water film,
-                # caruncle (v > 0.5) = moist pink fleshy tissue!
+                # Split by UV.y:
+                #  v <= 0.5 (lower tear meniscus): crystal-clear refractive water (Transmission=0.96, IOR=1.335)
+                #  v >  0.5 (lacrimal caruncle):   moist deep pink mucosal tissue with wet coat
                 out_node = next((n for n in nt.nodes if n.type == "OUTPUT_MATERIAL"), None)
                 if out_node and not any(n.name == "TearSplit" for n in nt.nodes):
                     uv_n = nt.nodes.new("ShaderNodeTexCoord")
@@ -187,24 +191,32 @@ def _enhance_cycles_ocular_materials(objs: dict[str, bpy.types.Object], clay_mod
                     ramp.color_ramp.elements[1].color = (1.0, 1.0, 1.0, 1.0)
                     mix_col = nt.nodes.new("ShaderNodeMix")
                     mix_col.data_type = "RGBA"
-                    mix_col.inputs["A"].default_value = (0.95, 0.97, 1.0, 1.0)
-                    mix_col.inputs["B"].default_value = (0.72, 0.38, 0.36, 1.0)
-                    mix_alpha = nt.nodes.new("ShaderNodeMix")
-                    mix_alpha.data_type = "FLOAT"
-                    mix_alpha.inputs["A"].default_value = 0.16
-                    mix_alpha.inputs["B"].default_value = 0.94
+                    mix_col.inputs["A"].default_value = (1.0, 1.0, 1.0, 1.0)
+                    mix_col.inputs["B"].default_value = (0.48, 0.21, 0.20, 1.0)
+                    mix_trans = nt.nodes.new("ShaderNodeMix")
+                    mix_trans.data_type = "FLOAT"
+                    mix_trans.inputs["A"].default_value = 0.98
+                    mix_trans.inputs["B"].default_value = 0.0
+                    mix_rough = nt.nodes.new("ShaderNodeMix")
+                    mix_rough.data_type = "FLOAT"
+                    mix_rough.inputs["A"].default_value = 0.012
+                    mix_rough.inputs["B"].default_value = 0.14
                     nt.links.new(uv_n.outputs["UV"], sep.inputs["Vector"])
                     nt.links.new(sep.outputs["Y"], ramp.inputs["Fac"])
                     nt.links.new(ramp.outputs["Color"], mix_col.inputs["Factor"])
-                    nt.links.new(ramp.outputs["Color"], mix_alpha.inputs["Factor"])
+                    nt.links.new(ramp.outputs["Color"], mix_trans.inputs["Factor"])
+                    nt.links.new(ramp.outputs["Color"], mix_rough.inputs["Factor"])
                     nt.links.new(mix_col.outputs["Result"], bsdf.inputs["Base Color"])
-                    if "Alpha" in bsdf.inputs:
-                        nt.links.new(mix_alpha.outputs["Result"], bsdf.inputs["Alpha"])
-                bsdf.inputs["Roughness"].default_value = 0.045
-                bsdf.inputs["IOR"].default_value = 1.34
+                    if "Transmission Weight" in bsdf.inputs:
+                        nt.links.new(mix_trans.outputs["Result"], bsdf.inputs["Transmission Weight"])
+                    nt.links.new(mix_rough.outputs["Result"], bsdf.inputs["Roughness"])
+                for link in list(bsdf.inputs["Alpha"].links):
+                    nt.links.remove(link)
+                bsdf.inputs["Alpha"].default_value = 1.0
+                bsdf.inputs["IOR"].default_value = 1.335
                 if "Coat Weight" in bsdf.inputs:
-                    bsdf.inputs["Coat Weight"].default_value = 0.85
-                    bsdf.inputs["Coat Roughness"].default_value = 0.025
+                    bsdf.inputs["Coat Weight"].default_value = 0.75
+                    bsdf.inputs["Coat Roughness"].default_value = 0.015
         elif "eyelash" in lname:
             if clay_mode:
                 bsdf.inputs["Base Color"].default_value = (0.22, 0.20, 0.19, 1.0)
@@ -220,14 +232,29 @@ def _enhance_cycles_ocular_materials(objs: dict[str, bpy.types.Object], clay_mod
                 bsdf.inputs["Base Color"].default_value = (0.78, 0.76, 0.74, 1.0)
                 bsdf.inputs["Roughness"].default_value = 0.45
             else:
-                # Subtle organic subsurface scatter on living sclera/iris + crisp iris normal relief
-                bsdf.inputs["Roughness"].default_value = 0.18
-                if "Subsurface Weight" in bsdf.inputs:
-                    bsdf.inputs["Subsurface Weight"].default_value = 0.22
+                # Inner eyeball: matte/diffuse stromal & pupil backing so ONLY outer Clear cornea (IOR 1.376)
+                # creates crisp reflections (eliminates double-catchlight on inner pupil disc!)
+                # Mask Subsurface Weight by albedo luminance so sclera gets living SSS while pupil stays jet-black!
+                bsdf.inputs["Roughness"].default_value = 0.86
+                if "Specular IOR Level" in bsdf.inputs:
+                    bsdf.inputs["Specular IOR Level"].default_value = 0.02
+                base_links = bsdf.inputs["Base Color"].links
+                if base_links and "Subsurface Weight" in bsdf.inputs and not any(n.name == "PupilSSSMask" for n in nt.nodes):
+                    tex_out = base_links[0].from_socket
+                    rgb2bw = nt.nodes.new("ShaderNodeRGBToBW")
+                    rgb2bw.name = "PupilSSSMask"
+                    mrange = nt.nodes.new("ShaderNodeMapRange")
+                    mrange.inputs["From Min"].default_value = 0.25
+                    mrange.inputs["From Max"].default_value = 0.72
+                    mrange.inputs["To Min"].default_value = 0.0
+                    mrange.inputs["To Max"].default_value = 0.24
+                    nt.links.new(tex_out, rgb2bw.inputs["Color"])
+                    nt.links.new(rgb2bw.outputs["Val"], mrange.inputs["Value"])
+                    nt.links.new(mrange.outputs["Result"], bsdf.inputs["Subsurface Weight"])
                 if "Subsurface Scale" in bsdf.inputs:
-                    bsdf.inputs["Subsurface Scale"].default_value = 0.004
+                    bsdf.inputs["Subsurface Scale"].default_value = 0.0045
                 if "Subsurface Radius" in bsdf.inputs:
-                    bsdf.inputs["Subsurface Radius"].default_value = (0.9, 0.35, 0.22)
+                    bsdf.inputs["Subsurface Radius"].default_value = (0.95, 0.34, 0.22)
         elif "gnm head" in lname or "head" in lname:
             if clay_mode:
                 for link in list(bsdf.inputs["Base Color"].links):
@@ -262,6 +289,9 @@ def _set_shape_weights(objs: dict[str, bpy.types.Object], weights_map: dict[str,
         for kb in kbs:
             if kb.name == "Basis":
                 continue
+            # Unlock Blender's default [0, 1] glTF shape-key clamp so GNM's signed [-3, +3] PCA weights apply cleanly!
+            kb.slider_min = -4.0
+            kb.slider_max = 4.0
             kb.value = float(weights_map.get(kb.name, 0.0))
 
 
@@ -369,7 +399,15 @@ def main() -> None:
         bpy.context.scene.cycles.samples = samples
         _set_camera(cam, target, az, el, dist, lens)
         bpy.context.scene.render.filepath = str(out_dir / fname)
-        bpy.ops.render.render(write_still=True)
+        try:
+            bpy.ops.render.render(write_still=True)
+        except RuntimeError as exc:
+            if "Out of memory" in str(exc) and bpy.context.scene.cycles.device == "GPU":
+                bpy.context.scene.cycles.device = "CPU"
+                bpy.context.scene.cycles.samples = min(bpy.context.scene.cycles.samples, 28)
+                bpy.ops.render.render(write_still=True)
+            else:
+                raise
 
     # ---- 1. Neutral Eye Macro (Single Eye Ultra-Macro + Binocular Macro) ----
     _set_shape_weights(objs, {})

@@ -278,13 +278,14 @@ const tearFragment = `
     if(!gl_FrontFacing) N = -N;
     vec3 L = normalize(lightDir);
     vec3 H = normalize(L + vec3(0., 0., 1.));
-    float isCaruncle = smoothstep(0.45, 0.58, uvCoord.y);
+    // glTF V-flipped: meniscus sits at uvCoord.y in [0.58, 0.95], caruncle at [0.08, 0.42]
+    float isCaruncle = 1.0 - smoothstep(0.45, 0.58, uvCoord.y);
     float ndl = max(dot(N, L), 0.0);
     float wetSpec = pow(max(dot(N, H), 0.0), 220.0) * clamp(corneaReflect, 0.0, 1.5);
-    vec3 caruncleCol = mix(vec3(0.85, 0.80, 0.76), vec3(0.76, 0.46, 0.45), photographic) * (0.38 + 0.65 * ndl);
-    vec3 meniscusCol = vec3(0.94, 0.96, 0.99);
-    vec3 col = mix(meniscusCol * (0.28 + 0.95 * wetSpec), caruncleCol + vec3(0.96, 0.94, 0.95) * wetSpec * 0.65, isCaruncle);
-    float alpha = mix(clamp(0.14 + wetSpec * 0.72, 0.0, 0.88), 0.92, isCaruncle);
+    vec3 caruncleCol = mix(vec3(0.85, 0.80, 0.76), vec3(0.56, 0.26, 0.26), photographic) * (0.38 + 0.65 * ndl);
+    vec3 meniscusCol = vec3(0.96, 0.98, 1.0);
+    vec3 col = mix(meniscusCol * (0.15 + 1.15 * wetSpec), caruncleCol + vec3(0.96, 0.94, 0.95) * wetSpec * 0.65, isCaruncle);
+    float alpha = mix(clamp(0.04 + wetSpec * 0.68, 0.0, 0.78), 0.92, isCaruncle);
     gl_FragColor = vec4(col, alpha);
     #include <colorspace_fragment>
   }

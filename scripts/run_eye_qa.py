@@ -55,22 +55,21 @@ def _prepare_example_characters() -> dict[str, Path]:
             subprocess.run([str(PYTHON_BIN), str(ROOT / "engine" / "face.py"), str(cdir)], check=True)
         chars[key] = cdir
 
-    # Example C (Female): extract Head/00.png (and 02/04/06 profiles) from docs/media/example-c/photos.zip
+    # Example C (Female): extract Head/00.png first, run face.py (reusing cached fit/), then add 02/04/06 profiles
     cdir = QA_ROOT / "example_c"
     cdir.mkdir(parents=True, exist_ok=True)
-    if not (cdir / "front.png").is_file():
-        with zipfile.ZipFile(ROOT / "docs/media/example-c/photos.zip") as zf:
-            for zname, dst_name in [
-                ("Head/00.png", "front.png"),
-                ("Head/02.png", "view2.png"),
-                ("Head/04.png", "view4.png"),
-                ("Head/06.png", "view6.png"),
-            ]:
-                if zname in zf.namelist():
-                    (cdir / dst_name).write_bytes(zf.read(zname))
-    if not (cdir / "model.glb").is_file() and not (cdir / "eye-before.glb").is_file():
-        print("[QA] Fitting example_c via engine/face.py ...")
-        subprocess.run([str(PYTHON_BIN), str(ROOT / "engine" / "face.py"), str(cdir)], check=True)
+    with zipfile.ZipFile(ROOT / "docs/media/example-c/photos.zip") as zf:
+        if not (cdir / "front.png").is_file():
+            (cdir / "front.png").write_bytes(zf.read("Head/00.png"))
+        if not (cdir / "model.glb").is_file() and not (cdir / "eye-before.glb").is_file():
+            # Ensure legacy multi-view settings.json is not triggered by view*.png during single-front face.py
+            for vp in list(cdir.glob("view*.png")):
+                vp.unlink()
+            print("[QA] Exporting example_c via engine/face.py ...")
+            subprocess.run([str(PYTHON_BIN), str(ROOT / "engine" / "face.py"), str(cdir)], check=True)
+        for zname, dst_name in [("Head/02.png", "view2.png"), ("Head/04.png", "view4.png"), ("Head/06.png", "view6.png")]:
+            if zname in zf.namelist() and not (cdir / dst_name).is_file():
+                (cdir / dst_name).write_bytes(zf.read(zname))
     chars["example_c"] = cdir
 
     # 3 Diverse User-Generated Characters copied cleanly from jobs/ (never modifying original jobs/)

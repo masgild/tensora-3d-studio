@@ -468,14 +468,12 @@ def build_tear_meniscus_and_caruncle(
         base_idx = len(all_verts)
         for i, p in enumerate(curve):
             u_s = i / max(len(curve) - 1, 1)
-            # Taper meniscus height gently to 0 at medial & lateral canthi
-            taper = math.sin(math.pi * u_s) ** 0.55
-            h_mm = 0.52 * taper
+            # Ultra-delicate concave liquid meniscus (~0.24 mm), tapering smoothly to 0 at canthi
+            taper = math.sin(math.pi * u_s) ** 0.72
+            h_mm = 0.24 * taper
 
-            # Radial direction from eyeball center -> waterline point
             rad = p - c_eye
             rad_n = rad / max(float(np.linalg.norm(rad)), 1e-6)
-            # Tangent along lid and approximate upward normal on globe surface
             if i < len(curve) - 1:
                 tang = curve[i + 1] - p
             else:
@@ -485,13 +483,10 @@ def build_tear_meniscus_and_caruncle(
             up_surf = up_surf - np.dot(up_surf, rad_n) * rad_n
             up_surf /= max(float(np.linalg.norm(up_surf)), 1e-6)
 
-            # 3-vertex cross section:
-            #  0: resting cleanly on eyeball tear film just above lid margin
-            #  1: concave wet trough midpoint
-            #  2: seated on inner lower lid waterline margin
-            p_globe = c_eye + rad_n * (R_shell + 0.14) + up_surf * h_mm
-            p_mid = 0.5 * (p_globe + p) - rad_n * (0.08 * taper) + np.array([0.0, 0.0, 0.10 * taper])
-            p_lid = p + np.array([0.0, 0.08 * taper, -0.05])
+            # Tucked cleanly in the inner waterline crease between globe and lower lid margin
+            p_globe = c_eye + rad_n * (R_shell + 0.05) + up_surf * h_mm
+            p_lid = p - rad_n * 0.14 - np.array([0.0, 0.05, 0.18])
+            p_mid = 0.5 * (p_globe + p_lid) - rad_n * (0.05 * taper)
 
             for k_row, pt in enumerate((p_globe, p_mid, p_lid)):
                 all_verts.append(pt)
@@ -520,18 +515,16 @@ def build_tear_meniscus_and_caruncle(
         up_v = np.array([0.0, 1.0, 0.0], dtype=np.float64)
         fwd_v = np.array([0.0, 0.0, 1.0], dtype=np.float64)
 
-        # Caruncle sits ~1.3 mm laterally inside the medial canthus nook, hugging the globe
-        car_center = med_p + to_lat * 1.45 - fwd_v * 0.45
-        # Push caruncle gently onto the globe surface (+0.15 mm) so it never sinks inside the eyeball
+        # Caruncle sits recessed deep inside the medial canthus nook, hugging the globe seamlessly
+        car_center = med_p + to_lat * 1.15 - fwd_v * 0.72
         rel_car = car_center - c_eye
         d_car = float(np.linalg.norm(rel_car))
-        if d_car < R_shell + 0.18:
-            car_center = c_eye + (rel_car / max(d_car, 1e-6)) * (R_shell + 0.18)
+        if d_car < R_shell + 0.10:
+            car_center = c_eye + (rel_car / max(d_car, 1e-6)) * (R_shell + 0.10)
 
-        # Build a clean 10x7 ellipsoid dome (caruncle + plica crescent) facing +Z
         nu, nv = 10, 6
         c_base = len(all_verts)
-        rx_mm, ry_mm, rz_mm = 1.65, 1.25, 0.85
+        rx_mm, ry_mm, rz_mm = 1.25, 0.92, 0.52
         for iv in range(nv):
             phi = (iv / (nv - 1)) * (math.pi * 0.52)  # 0 at apex, ~pi/2 at base
             for iu in range(nu):
@@ -659,10 +652,10 @@ def build_barycentric_eyelashes(
         sign_x = 1.0 if side == "left" else -1.0
         app = fit.appearance
 
-        n_upper = int(np.clip(round((46 + 24 * app.lash_density) * density_scale), 32, 86))
-        n_lower = int(np.clip(round((22 + 12 * app.lash_density) * density_scale), 16, 44))
-        up_len_base = float(np.clip(app.lash_length_mm * length_scale, 4.5, 11.5))
-        lo_len_base = float(np.clip(app.lower_lash_length_mm * length_scale, 2.2, 6.2))
+        n_upper = int(np.clip(round((78 + 38 * app.lash_density) * density_scale), 64, 128))
+        n_lower = int(np.clip(round((36 + 18 * app.lash_density) * density_scale), 28, 60))
+        up_len_base = float(np.clip(app.lash_length_mm * length_scale * 0.92, 4.4, 9.8))
+        lo_len_base = float(np.clip(app.lower_lash_length_mm * length_scale * 0.88, 2.0, 4.8))
 
         for is_upper, rim_ids, n_lashes, len_base in (
             (True, topo.upper_lid_rim[side], n_upper, up_len_base),
@@ -683,34 +676,33 @@ def build_barycentric_eyelashes(
                 u = float(np.clip(u_raw + rng.normal(0.0, 0.0055), u_start, u_end))
                 root = np.array([np.interp(u, t_orig, rim_pts[:, d]) for d in range(3)], dtype=np.float64)
 
-                # Stagger roots slightly across two natural lash rows (anterior margin of eyelid)
-                row_off = rng.uniform(-0.18, 0.22) if is_upper else rng.uniform(-0.10, 0.14)
-                root_shifted = root + np.array([0.0, (0.35 + row_off) if is_upper else (-0.32 - row_off), 0.35])
+                # Embed lash roots directly into the eyelid margin skin (2 natural staggered rows, ZERO floating!)
+                row_off = rng.uniform(-0.12, 0.14) if is_upper else rng.uniform(-0.08, 0.08)
+                root_shifted = root + np.array([0.0, (0.06 + row_off) if is_upper else (-0.06 - row_off), -0.08])
 
-                # Keep root outside eyeball/cornea surface
+                # Keep root gently outside eyeball surface while staying embedded in eyelid margin
                 rel_r = root_shifted - c_eye
                 dr = float(np.linalg.norm(rel_r))
-                if dr < R_shell + 0.35:
-                    root_shifted = c_eye + (rel_r / max(dr, 1e-6)) * (R_shell + 0.35)
+                if dr < R_shell + 0.18:
+                    root_shifted = c_eye + (rel_r / max(dr, 1e-6)) * (R_shell + 0.18)
 
-                # Natural length envelope: shorter medially, longest at 60..82% lateral, tapering at outer corner
+                # Natural length envelope: shorter medially, lush & longest at 58..82% lateral
                 if is_upper:
-                    len_env = 0.42 + 0.62 * math.sin(math.pi * (u ** 0.78)) + 0.14 * math.exp(-((u - 0.78) / 0.16) ** 2)
+                    len_env = 0.40 + 0.62 * math.sin(math.pi * (u ** 0.78)) + 0.15 * math.exp(-((u - 0.78) / 0.16) ** 2)
                 else:
-                    len_env = 0.45 + 0.55 * math.sin(math.pi * u)
-                length = len_base * len_env * float(rng.uniform(0.84, 1.16))
+                    len_env = 0.42 + 0.56 * math.sin(math.pi * u)
+                length = len_base * len_env * float(rng.uniform(0.82, 1.18))
 
-                # Direction: project forward (+Z) + outward radial + lateral sweep + upward/downward curl
-                # Pull tip gently toward nearest clump center for organic lash grouping
+                # Pull tip gently toward nearest organic clump center
                 nearest_c = clump_u[int(np.argmin(np.abs(clump_u - u)))]
-                clump_bias = float(np.clip((nearest_c - u) * 3.5, -0.22, 0.22))
+                clump_bias = float(np.clip((nearest_c - u) * 4.0, -0.24, 0.24))
 
-                lateral_sweep = (0.14 + 0.52 * (u ** 1.35) + clump_bias) * sign_x
-                pitch_init = (0.12 + 0.18 * u) if is_upper else (-0.42 - 0.15 * u)
-                curl_amount = (0.68 if is_upper else -0.38) * float(np.clip(curl_scale, 0.4, 1.6)) * float(rng.uniform(0.85, 1.18))
+                lateral_sweep = (0.12 + 0.54 * (u ** 1.32) + clump_bias) * sign_x
+                pitch_init = (0.04 + 0.14 * u) if is_upper else (-0.46 - 0.14 * u)
+                curl_amount = (0.78 if is_upper else -0.34) * float(np.clip(curl_scale, 0.4, 1.6)) * float(rng.uniform(0.84, 1.18))
 
-                # Tapered ribbon half-width (mm): ~0.075 mm at root -> 0.008 mm at tip
-                w_root = (0.075 if is_upper else 0.052) * float(rng.uniform(0.85, 1.18))
+                # Fine natural tapered keratin hair ribbon (~0.062 mm at root -> 0.005 mm hair-fine tip)
+                w_root = (0.062 if is_upper else 0.042) * float(rng.uniform(0.84, 1.16))
 
                 # Build curved centerline of lash strand
                 pts_center = [root_shifted]

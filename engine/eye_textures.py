@@ -83,16 +83,18 @@ def _draw_branching_vessels(
         return vessel, vessel
 
     cx = cy = size * 0.5
-    # Generate fine branching vessels entering from medial & lateral fornices into visible scleral triangles
-    n_trunks = int(round(18 + 16 * vascular_strength))
+    # Generate fine branching episcleral vessels visible inside the exposed medial & lateral scleral triangles
+    # (in GNM polar UVs, visible medial/lateral sclera sits at r_uv ~ 0.195 .. 0.36!)
+    n_trunks = int(round(24 + 18 * vascular_strength))
     for i in range(n_trunks):
         medial_side = (i % 3 != 0)
-        base_angle = (math.pi if (is_left == medial_side) else 0.0) + rng.normal(0.0, 0.36)
-        r_start = size * rng.uniform(0.39, 0.465)
-        r_end = iris_r_px * rng.uniform(1.05, 1.32)
-        steps = rng.integers(38, 64)
-        thickness_root = rng.uniform(0.65, 1.45) * (size / 1024.0)
-        intensity_root = rng.uniform(0.28, 0.72) * vascular_strength
+        # Concentrate vessels along the horizontal visible palpebral axis (0 & pi +/- 0.48 rad)
+        base_angle = (math.pi if (is_left == medial_side) else 0.0) + rng.normal(0.0, 0.38)
+        r_start = size * rng.uniform(0.32, 0.42)
+        r_end = iris_r_px * rng.uniform(1.03, 1.24)
+        steps = rng.integers(36, 62)
+        thickness_root = rng.uniform(0.75, 1.55) * (size / 1024.0)
+        intensity_root = rng.uniform(0.38, 0.82) * vascular_strength
 
         sx = cx + r_start * math.cos(base_angle)
         sy = cy + r_start * math.sin(base_angle)
@@ -103,31 +105,29 @@ def _draw_branching_vessels(
             pts = [(px, py)]
             cur_ang = heading
             for s in range(n_st):
-                # Gently steer toward center while meandering tortuously
                 to_center = math.atan2(cy - py, cx - px)
                 ang_diff = math.atan2(math.sin(to_center - cur_ang), math.cos(to_center - cur_ang))
-                cur_ang += 0.08 * ang_diff + rng.normal(0.0, 0.22)
+                cur_ang += 0.10 * ang_diff + rng.normal(0.0, 0.24)
                 px += math.cos(cur_ang) * step_l
                 py += math.sin(cur_ang) * step_l
                 dist = math.hypot(px - cx, py - cy)
-                if dist < iris_r_px * 1.02 or dist > size * 0.485:
+                if dist < iris_r_px * 1.02 or dist > size * 0.47:
                     break
                 pts.append((px, py))
-                if depth < 2 and s > 5 and s < n_st - 5 and rng.random() < 0.095:
+                if depth < 2 and s > 4 and s < n_st - 4 and rng.random() < 0.11:
                     fork_sign = 1.0 if rng.random() < 0.5 else -1.0
-                    fork_ang = cur_ang + fork_sign * rng.uniform(0.30, 0.78)
+                    fork_ang = cur_ang + fork_sign * rng.uniform(0.32, 0.78)
                     queue.append((
                         px, py, fork_ang, step_l * 0.82,
-                        max(7, int((n_st - s) * rng.uniform(0.45, 0.80))),
-                        max(0.42, wid * 0.58), inten * 0.65, depth + 1,
+                        max(7, int((n_st - s) * rng.uniform(0.45, 0.82))),
+                        max(0.42, wid * 0.60), inten * 0.70, depth + 1,
                     ))
 
             n_seg = len(pts) - 1
             for s in range(n_seg):
                 frac = s / max(n_seg, 1)
-                # Taper softly at tip as vessel dives under pericorneal conjunctiva
-                fade = ((1.0 - frac ** 1.45) * inten)
-                w_px = max(1, int(round(wid * (1.0 - 0.65 * frac))))
+                fade = ((1.0 - frac ** 1.35) * inten)
+                w_px = max(1, int(round(wid * (1.0 - 0.62 * frac))))
                 p0 = (int(round(pts[s][0])), int(round(pts[s][1])))
                 p1 = (int(round(pts[s + 1][0])), int(round(pts[s + 1][1])))
                 tmp = np.zeros_like(vessel)
@@ -136,7 +136,7 @@ def _draw_branching_vessels(
 
     vessel_soft = cv2.GaussianBlur(vessel, (0, 0), sigmaX=1.05 * (size / 1024.0))
     vessel_sharp = cv2.GaussianBlur(vessel, (0, 0), sigmaX=0.40 * (size / 1024.0))
-    vessel_final = np.clip(0.48 * vessel_sharp + 0.52 * vessel_soft, 0.0, 1.0)
+    vessel_final = np.clip(0.50 * vessel_sharp + 0.52 * vessel_soft, 0.0, 1.0)
     return vessel_final, vessel_soft
 
 
@@ -282,10 +282,13 @@ def _synthesize_single_eye_tile(
 
     # Richer radial color architecture tailored to eye hue category (amber/hazel/blue/green/brown)
     if appearance.eye_hue_category in ("blue", "grey"):
-        # Blue/grey eyes have bright pale-gold/ivory collarette flecks & cool slate-blue deep crypts
-        c_collarette = np.clip(c_inner * np.array([1.18, 1.12, 0.94], dtype=np.float32), 0.0, 0.95)
-        c_crypt = c_outer * np.array([0.52, 0.58, 0.68], dtype=np.float32)
-        c_highlight = np.clip(c_mid * 1.38 + np.array([0.08, 0.10, 0.12], dtype=np.float32), 0.0, 0.96)
+        # Blue/grey eyes: rich living sapphire/steel-blue stroma, pale-gold collarette wisps & deep navy limbal ring
+        c_mid = np.clip(c_mid * np.array([0.86, 0.95, 1.12], dtype=np.float32), 0.04, 0.92)
+        c_outer = np.clip(c_outer * np.array([0.78, 0.88, 1.08], dtype=np.float32), 0.04, 0.88)
+        c_limbal = np.clip(c_limbal * np.array([0.70, 0.82, 1.05], dtype=np.float32), 0.02, 0.55)
+        c_collarette = np.clip(c_inner * np.array([1.14, 1.10, 0.94], dtype=np.float32), 0.0, 0.92)
+        c_crypt = c_outer * np.array([0.42, 0.52, 0.68], dtype=np.float32)
+        c_highlight = np.clip(c_mid * 1.32 + np.array([0.05, 0.08, 0.12], dtype=np.float32), 0.0, 0.94)
     elif appearance.eye_hue_category in ("green", "hazel"):
         c_collarette = np.clip(c_inner * np.array([1.22, 1.10, 0.80], dtype=np.float32), 0.0, 0.95)
         c_crypt = c_outer * np.array([0.52, 0.54, 0.45], dtype=np.float32)
@@ -302,67 +305,64 @@ def _synthesize_single_eye_tile(
     iris_col = (1.0 - w_mid)[:, :, None] * c_inner + w_mid[:, :, None] * c_mid
     iris_col = (1.0 - w_outer)[:, :, None] * iris_col + w_outer[:, :, None] * c_outer
 
-    # Layer radial stromal fibers, collarette brightness, crypt depth, furrows, freckles, ruff
-    detail = float(np.clip(iris_detail * (0.75 + 0.55 * appearance.iris_contrast), 0.25, 1.6))
-    fiber_hi = np.clip((stroma - 0.44) * 1.55 * detail, -0.45, 0.65)
-    iris_col = iris_col * (1.0 + 0.55 * fiber_hi[:, :, None]) + np.maximum(fiber_hi, 0.0)[:, :, None] * 0.24 * (c_highlight - iris_col)
-    iris_col = iris_col * (1.0 - 0.35 * collarette_ridge[:, :, None]) + collarette_ridge[:, :, None] * 0.42 * c_collarette
+    # Layer radial stromal fibers (organic translucent depth, avoiding harsh high-contrast etching)
+    detail = float(np.clip(iris_detail * (0.68 + 0.44 * appearance.iris_contrast), 0.25, 1.35))
+    fiber_hi = np.clip((stroma - 0.46) * 1.25 * detail, -0.36, 0.52)
+    iris_col = iris_col * (1.0 + 0.44 * fiber_hi[:, :, None]) + np.maximum(fiber_hi, 0.0)[:, :, None] * 0.20 * (c_highlight - iris_col)
+    iris_col = iris_col * (1.0 - 0.30 * collarette_ridge[:, :, None]) + collarette_ridge[:, :, None] * 0.36 * c_collarette
     # Deepen crypts
-    iris_col = iris_col * (1.0 - 0.68 * detail * crypt_field[:, :, None]) + (0.68 * detail * crypt_field[:, :, None]) * c_crypt
+    iris_col = iris_col * (1.0 - 0.64 * detail * crypt_field[:, :, None]) + (0.64 * detail * crypt_field[:, :, None]) * c_crypt
     # Contraction furrows & pigment freckles
-    iris_col *= (1.0 - 0.34 * detail * furrows[:, :, None])
-    freckle_col = np.array([0.14, 0.08, 0.04], dtype=np.float32)
-    iris_col = iris_col * (1.0 - 0.45 * freckle_field[:, :, None]) + (0.45 * freckle_field[:, :, None]) * freckle_col
+    iris_col *= (1.0 - 0.28 * detail * furrows[:, :, None])
+    freckle_col = np.array([0.11, 0.06, 0.03], dtype=np.float32)
+    iris_col = iris_col * (1.0 - 0.40 * freckle_field[:, :, None]) + (0.40 * freckle_field[:, :, None]) * freckle_col
     # Pupillary ruff (dark pigmented rim right around the pupil edge)
-    ruff_col = np.array([0.035, 0.024, 0.018], dtype=np.float32)
-    iris_col = iris_col * (1.0 - 0.62 * pupillary_ruff[:, :, None]) + (0.62 * pupillary_ruff[:, :, None]) * ruff_col
+    ruff_col = np.array([0.015, 0.010, 0.008], dtype=np.float32)
+    iris_col = iris_col * (1.0 - 0.72 * pupillary_ruff[:, :, None]) + (0.72 * pupillary_ruff[:, :, None]) * ruff_col
 
-    # Soft organic limbal ring (feathered dark transition between u=0.84..1.02)
-    limbal_env = np.clip((u_iris - 0.78) / 0.16, 0.0, 1.0) * (0.78 + 0.32 * fbm_fine)
-    limbal_env = np.clip(limbal_env, 0.0, 0.92)
+    # Soft organic limbal ring (feathered dark transition between u=0.76..1.03)
+    limbal_env = np.clip((u_iris - 0.74) / 0.22, 0.0, 1.0) * (0.80 + 0.28 * fbm_fine)
+    limbal_env = np.clip(limbal_env, 0.0, 0.94)
     iris_col = iris_col * (1.0 - limbal_env[:, :, None]) + limbal_env[:, :, None] * c_limbal
 
     # ---- Photorealistic Sclera (warm ivory + conjunctival blush + branching vessels) ----
     sclera_base = np.array(appearance.sclera_rgb, dtype=np.float32)
-    # Subtle natural color/melanin variation across sclera
-    sclera_var = (fbm_fine - 0.5) * 0.045 + (fbm_micro - 0.5) * 0.020
+    sclera_var = (fbm_fine - 0.5) * 0.055 + (fbm_micro - 0.5) * 0.025
     sclera_col = np.broadcast_to(sclera_base, (size, size, 3)).copy()
     sclera_col *= (1.0 + sclera_var[:, :, None])
 
-    # Soft peripheral conjunctival warmth / redness (stronger medially/laterally & toward fornices)
-    r_sclera_norm = np.clip((r_uv - UV_IRIS_R) / (UV_SCLERA_MAX_R - UV_IRIS_R), 0.0, 1.0)
-    horiz_bias = np.power(np.abs(np.cos(theta)), 1.7)
-    # Delicate conjunctival blush ONLY toward the outer equatorial / canthal zones, keeping perilimbal sclera crisp warm ivory
-    blush_strength = float(np.clip(sclera_redness, 0.0, 1.0)) * (0.04 + 0.44 * (r_sclera_norm ** 1.65) * (0.45 + 0.70 * horiz_bias))
-    blush_col = np.array([0.89, 0.72, 0.69], dtype=np.float32)
+    # Soft peripheral conjunctival warmth / redness visible inside medial & lateral corners
+    r_sclera_norm = np.clip((r_uv - UV_IRIS_R) / (0.37 - UV_IRIS_R), 0.0, 1.0)
+    horiz_bias = np.power(np.abs(np.cos(theta)), 1.5)
+    blush_strength = float(np.clip(sclera_redness, 0.0, 1.0)) * (0.06 + 0.42 * (r_sclera_norm ** 1.35) * (0.45 + 0.75 * horiz_bias))
+    blush_col = np.array([0.86, 0.67, 0.65], dtype=np.float32)
     sclera_col = sclera_col * (1.0 - blush_strength[:, :, None]) + blush_strength[:, :, None] * blush_col
 
-    # Gentle bluish-grey translucent pericorneal halo right outside the limbus (anatomical scleral sulcus)
-    limbus_halo = np.exp(-0.5 * ((r_uv - UV_IRIS_R * 1.045) / 0.020) ** 2)
-    halo_tint = np.array([0.75, 0.78, 0.82], dtype=np.float32)
-    sclera_col = sclera_col * (1.0 - 0.25 * limbus_halo[:, :, None]) + (0.25 * limbus_halo[:, :, None]) * halo_tint
+    # Translucent bluish-grey pericorneal limbal bevel right outside the iris
+    limbus_halo = np.exp(-0.5 * ((r_uv - UV_IRIS_R * 1.05) / 0.022) ** 2)
+    halo_tint = np.array([0.70, 0.74, 0.79], dtype=np.float32)
+    sclera_col = sclera_col * (1.0 - 0.30 * limbus_halo[:, :, None]) + (0.30 * limbus_halo[:, :, None]) * halo_tint
 
-    # Branching episcleral vessels
+    # Branching episcleral vessels (visible in medial/lateral scleral triangles!)
     vessels, vessels_soft = _draw_branching_vessels(
         size, rng, float(np.clip(sclera_vascular, 0.0, 1.0)), UV_SCLERA_MAX_R * size, UV_IRIS_R * size, is_left
     )
-    vessel_rgb = np.array([0.76, 0.26, 0.24], dtype=np.float32)
-    v_alpha = np.clip(vessels * (0.36 + 0.28 * float(np.clip(sclera_redness, 0.0, 1.0))), 0.0, 0.65)
+    vessel_rgb = np.array([0.72, 0.22, 0.21], dtype=np.float32)
+    v_alpha = np.clip(vessels * (0.48 + 0.32 * float(np.clip(sclera_redness, 0.0, 1.0))), 0.0, 0.75)
     sclera_col = sclera_col * (1.0 - v_alpha[:, :, None]) + v_alpha[:, :, None] * vessel_rgb
 
-    # Subtle orbital-depth peripheral darkening far back on globe (natural socket shading)
-    back_ao = np.clip((r_uv - 0.34) / 0.16, 0.0, 1.0)
-    sclera_col *= (1.0 - 0.22 * back_ao[:, :, None])
+    # Subtle orbital-depth peripheral darkening far back on globe
+    back_ao = np.clip((r_uv - 0.30) / 0.17, 0.0, 1.0)
+    sclera_col *= (1.0 - 0.24 * back_ao[:, :, None])
 
     # ---- Composite Pupil -> Iris -> Sclera with feathered organic boundaries ----
-    # Deep optical black pupil aperture (very slight warm dark cavity, never pure flat #000000 sticker)
-    pupil_col = np.array([0.012, 0.011, 0.013], dtype=np.float32)
-    # Soft feather across pupil edge (~2.5 px at 1024)
-    pupil_edge_w = np.clip((r_uv - (r_pupil_edge - 0.0025)) / 0.0055, 0.0, 1.0)
+    # Jet-black deep optical pupil aperture (posterior chamber absorbs ~99.8% of incident light)
+    pupil_col = np.array([0.002, 0.002, 0.003], dtype=np.float32)
+    pupil_edge_w = np.clip((r_uv - (r_pupil_edge - 0.0022)) / 0.0052, 0.0, 1.0)
     pupil_edge_w = pupil_edge_w * pupil_edge_w * (3.0 - 2.0 * pupil_edge_w)
 
-    # Organic feathered limbus transition (~7 px at 1024, modulated by fibrous noise)
-    limbus_t = np.clip((r_uv - (r_iris_edge - 0.0075 + 0.003 * (fbm_fine - 0.5))) / 0.015, 0.0, 1.0)
+    # Wide organic feathered limbus transition (no painted-on hard circle edge!)
+    limbus_t = np.clip((r_uv - (r_iris_edge - 0.011 + 0.004 * (fbm_fine - 0.5))) / 0.022, 0.0, 1.0)
     limbus_t = limbus_t * limbus_t * (3.0 - 2.0 * limbus_t)
 
     rgb = (1.0 - pupil_edge_w)[:, :, None] * pupil_col + pupil_edge_w[:, :, None] * iris_col
@@ -382,8 +382,8 @@ def _synthesize_single_eye_tile(
     height = (1.0 - limbus_t) * pupil_edge_w * iris_height + limbus_t * sclera_height
     height = cv2.GaussianBlur(height.astype(np.float32), (0, 0), sigmaX=0.65 * (size / 1024.0))
 
-    gx = cv2.Sobel(height, cv2.CV_32F, 1, 0, ksize=3) * 2.6
-    gy = cv2.Sobel(height, cv2.CV_32F, 0, 1, ksize=3) * 2.6
+    gx = cv2.Sobel(height, cv2.CV_32F, 1, 0, ksize=3) * 1.65
+    gy = cv2.Sobel(height, cv2.CV_32F, 0, 1, ksize=3) * 1.65
     nz = np.ones_like(gx)
     inv_len = 1.0 / np.sqrt(gx * gx + gy * gy + nz * nz)
     normal_rgb = np.stack([
@@ -442,6 +442,8 @@ def clean_eye_region_skin_texture(
     topo: OcularTopology,
     *,
     strength: float = 0.85,
+    skin_tri_uvs_gltf: np.ndarray | None = None,
+    preserve_eyeliner: float = 0.0,
 ) -> tuple[Image.Image, dict[str, Any]]:
     """Clean photographic texture artifacts around the eye sockets & eyelid lashlines.
 
@@ -460,32 +462,38 @@ def clean_eye_region_skin_texture(
 
     g = topo.groups
     tris = topo.triangles
-    uv = topo.triangle_uvs
+    skin_all_mask = g["skin"][tris].all(1)
+    skin_tris = tris[skin_all_mask]
+    # Use the actual GLB's glTF UVs (supports both 2048x2048 face.py and 2048x3072 portrait.py atlases!)
+    if skin_tri_uvs_gltf is not None and len(skin_tri_uvs_gltf) == len(skin_tris):
+        uv_skin = skin_tri_uvs_gltf
+        is_gltf_v = True
+    else:
+        uv_skin = topo.triangle_uvs[skin_all_mask]
+        is_gltf_v = False
 
-    # Rasterize UV masks for:
-    #  1) eye_sockets (interior orbital lining behind eyelid margin — must NEVER hold projected iris/glint!)
-    #  2) immediate eyelid rim strip (1-ring skin triangles adjacent to eye_sockets — where projected lashes bake)
-    sock_tris_mask = g["eye_sockets"][tris].any(1) & g["skin"][tris].all(1)
+    sock_local = g["eye_sockets"][skin_tris].any(1)
     rim_v = np.zeros(len(topo.template_mm), dtype=bool)
     for side in ("left", "right"):
         rim_v[topo.eyelid_rim_ordered[side]] = True
-    rim_tris_mask = rim_v[tris].any(1) & g["skin"][tris].all(1) & ~g["eye_sockets"][tris].all(1)
+    rim_local = rim_v[skin_tris].any(1) & ~g["eye_sockets"][skin_tris].all(1)
 
     sock_mask = np.zeros((h, w), dtype=np.uint8)
     rim_mask = np.zeros((h, w), dtype=np.uint8)
 
     def _fill_uv_tris(mask_img: np.ndarray, tri_sel: np.ndarray) -> None:
-        tri_uvs = uv[tri_sel]
+        tri_uvs = uv_skin[tri_sel]
         for tuv in tri_uvs:
-            pts = np.stack([tuv[:, 0] * w, (1.0 - tuv[:, 1]) * h], axis=1)
+            vy = tuv[:, 1] * h if is_gltf_v else (1.0 - tuv[:, 1]) * h
+            pts = np.stack([tuv[:, 0] * w, vy], axis=1)
             cv2.fillConvexPoly(mask_img, np.round(pts).astype(np.int32), 255)
 
-    _fill_uv_tris(sock_mask, sock_tris_mask)
-    _fill_uv_tris(rim_mask, rim_tris_mask)
+    _fill_uv_tris(sock_mask, sock_local)
+    _fill_uv_tris(rim_mask, rim_local)
 
-    # Dilate rim_mask gently (proportional to image width) to catch projected upper-lash fringe
-    k_lash = max(3, int(round(w * 0.0055)) | 1)
-    k_ctx = max(9, int(round(w * 0.020)) | 1)
+    # Dilate rim_mask generously enough to catch projected upper-lash dark streaks right above the lid margin
+    k_lash = max(5, int(round(w * 0.011)) | 1)
+    k_ctx = max(13, int(round(w * 0.026)) | 1)
     rim_band = cv2.dilate(rim_mask, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (k_lash, k_lash)))
     # Outer clean periocular skin reference ring (outside socket & outside lash band)
     outer_ring = cv2.dilate(rim_band | sock_mask, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (k_ctx, k_ctx)))
@@ -519,18 +527,26 @@ def clean_eye_region_skin_texture(
         local_skin = cv2.GaussianBlur(out, (0, 0), sigmaX=max(5.0, w * 0.009))
         local_luma = 0.299 * local_skin[:, :, 0] + 0.587 * local_skin[:, :, 1] + 0.114 * local_skin[:, :, 2]
 
-        # Dark projected lashes or abnormally bright sclera/catchlight bleed on the lid margin
-        is_dark_lash = (rim_band > 0) & (luma < local_luma - 18.0)
+        # When character wears intentional dark cosmetic eyeliner, tighten the lash-removal threshold
+        # and preserve crisp saturated dark eyeliner wings while lifting blurry grey projected hairs!
+        liner_guard = float(np.clip(preserve_eyeliner, 0.0, 1.0))
+        dark_thresh = 18.0 + 18.0 * liner_guard
+        is_dark_lash = (rim_band > 0) & (luma < local_luma - dark_thresh)
+        if liner_guard > 0.35:
+            # Preserve very dark solid eyeliner band right at the immediate 2px rim; clean outer blurry fringe
+            core_liner = cv2.dilate(rim_mask, np.ones((3, 3), np.uint8), iterations=1) > 0
+            is_dark_lash = is_dark_lash & ~(core_liner & (luma < 45.0))
         is_glint_bleed = (rim_band > 0) & (luma > local_luma + 26.0)
         artifact_mask = ((is_dark_lash | is_glint_bleed).astype(np.uint8)) * 255
         if artifact_mask.any():
             artifact_mask = cv2.dilate(artifact_mask, np.ones((3, 3), np.uint8), iterations=1)
             repaired = cv2.inpaint(out_u8, artifact_mask, max(4, k_lash), cv2.INPAINT_TELEA).astype(np.float32)
-            # Keep a subtle natural lash-root shadow (never sterile airbrushed!)
-            repaired_soft = 0.78 * repaired + 0.22 * out
+            # Keep a subtle natural lash-root shadow (stronger when cosmetic eyeliner is detected)
+            keep_orig = 0.22 + 0.28 * liner_guard
+            repaired_soft = (1.0 - keep_orig) * repaired + keep_orig * out
             art_alpha = cv2.GaussianBlur((artifact_mask > 0).astype(np.float32), (0, 0), sigmaX=1.2) * (0.88 * s)
             out = out * (1.0 - art_alpha[:, :, None]) + repaired_soft * art_alpha[:, :, None]
             cleaned_px += int((artifact_mask > 0).sum())
 
     cleaned_img = Image.fromarray(np.clip(out, 0, 255).astype(np.uint8), mode="RGB")
-    return cleaned_img, {"cleaned_pixels": cleaned_px, "strength": round(s, 3)}
+    return cleaned_img, {"cleaned_pixels": cleaned_px, "strength": round(s, 3), "eyeliner_preserved": round(float(preserve_eyeliner), 3)}

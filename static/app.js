@@ -562,12 +562,9 @@ const eyes=eyeDesk({
  req,viewport,safe,toast,
  currentItem:()=>displayed(),
  reloadModel:(rec,which,preserve)=>show(rec,which,preserve),
- openRigForEye:async(blink,squint)=>{
+ openRigForEye:async()=>{
   if(!displayed())return;
   if(!desk.attached){await desk.open(rigURL());$('#rigPane').hidden=true;$('#eyePane').hidden=false;document.querySelector('aside').classList.add('editing');}
-  if(blink>0.01){$('#rigPreset').value='blink';$('#rigStrength').value=String(Math.round(blink*100));$('#rigStrength').dispatchEvent(new Event('input'));}
-  else if(squint>0.01){$('#rigPreset').value='squint';$('#rigStrength').value=String(Math.round(squint*100));$('#rigStrength').dispatchEvent(new Event('input'));}
-  else{$('#rigPreset').value='neutral';$('#rigPreset').dispatchEvent(new Event('change'));}
  },
  onPanelChange:open=>{if(open){if(desk.attached){$('#rigPane').hidden=true;}}}
 });

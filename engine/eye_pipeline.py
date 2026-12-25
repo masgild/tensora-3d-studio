@@ -27,9 +27,13 @@ from PIL import Image
 from .eye_details import (
     BarycentricMesh,
     PUPIL_TARGET_NAMES,
-    build_barycentric_eyelashes,
     build_pupil_morph_targets,
     build_tear_meniscus_and_caruncle,
+)
+from .eyelash_system import (
+    EyelashRigData,
+    build_anatomical_eyelash_rig,
+    evaluate_lashes_on_deformed_head,
 )
 from .eye_reconstruction import (
     DEFAULT_CORNEA_IOR,
@@ -42,6 +46,11 @@ from .eye_textures import (
     clean_eye_region_skin_texture,
     dual_eye_uvs,
     synthesize_eye_atlas,
+)
+from .eyelid_anatomy import (
+    COMBINATION_CORRECTIVE_NAMES,
+    EYELID_MORPH_NAMES,
+    build_eyelid_deformation_system,
 )
 from .rig import Pack, correspondence
 from .runtime import HEAD
@@ -65,6 +74,9 @@ class EyeRefinementConfig:
     sclera_vascular: float = 0.72             # 0.0 .. 1.0
     sclera_redness: float = 0.35              # 0.0 .. 1.0
     eyelid_contact: float = 0.85              # 0.0 .. 1.0
+    upper_blink_ratio: float = 0.82           # 0.75 .. 0.90 upper lid closure share
+    gaze_eyelid_follow: bool = True
+    gaze_follow_strength: float = 1.0         # 0.0 .. 1.4
     texture_cleanup: float = 0.85             # 0.0 .. 1.0
     include_eyelashes: bool = True
     lash_density: float = 1.0                 # 0.5 .. 1.4
@@ -104,6 +116,8 @@ class EyeRefinementConfig:
         kwargs["sclera_vascular"] = float(np.clip(kwargs["sclera_vascular"], 0.0, 1.0))
         kwargs["sclera_redness"] = float(np.clip(kwargs["sclera_redness"], 0.0, 1.0))
         kwargs["eyelid_contact"] = float(np.clip(kwargs["eyelid_contact"], 0.0, 1.0))
+        kwargs["upper_blink_ratio"] = float(np.clip(kwargs["upper_blink_ratio"], 0.75, 0.90))
+        kwargs["gaze_follow_strength"] = float(np.clip(kwargs["gaze_follow_strength"], 0.0, 1.4))
         kwargs["texture_cleanup"] = float(np.clip(kwargs["texture_cleanup"], 0.0, 1.0))
         kwargs["lash_density"] = float(np.clip(kwargs["lash_density"], 0.5, 1.4))
         kwargs["lash_length"] = float(np.clip(kwargs["lash_length"], 0.6, 1.3))
@@ -177,12 +191,14 @@ def _pack_refined_face_glb(
     skin_img: Image.Image,
     eye_albedo_img: Image.Image,
     eye_normal_img: Image.Image,
-    mouth_img: Image.Image,
-    mouth_uv_src: tuple[np.ndarray, np.ndarray],
+    mouth_img: Image.Image | None,
+    mouth_uv_src: tuple[np.ndarray | None, np.ndarray | None],
     aux_meshes: list[BarycentricMesh],
     fits: dict[str, SingleEyeFit],
     config: EyeRefinementConfig,
     pupil_meta: dict[str, Any],
+    eyelid_diag: dict[str, Any] | None = None,
+    skin_geom_orig: tuple[np.ndarray, np.ndarray, np.ndarray] | None = None,
     head_npz: Path | None = None,
 ) -> bytes:
     """Pack a clean, self-contained glTF 2.0 GLB preserving exact GNM correspondence + ocular assets."""
@@ -243,7 +259,7 @@ def _pack_refined_face_glb(
     tex_skin = add_image(skin_img)
     tex_eye_albedo = add_image(eye_albedo_img)
     tex_eye_normal = add_image(eye_normal_img)
-    tex_mouth = add_image(mouth_img)
+    tex_mouth = add_image(mouth_img) if mouth_img is not None else None
 
     # Materials: standard glTF 2.0 + KHR_materials_specular/ior/transmission fallbacks
     # so the character renders cleanly in Blender, Three.js, glTF-Viewer, and Tensora Studio!
@@ -261,13 +277,13 @@ def _pack_refined_face_glb(
             "name": "Eyes",
             "pbrMetallicRoughness": {
                 "baseColorTexture": {"index": tex_eye_albedo},
-                "roughnessFactor": 0.16,
+                "roughnessFactor": 0.78,
                 "metallicFactor": 0.0,
             },
-            "normalTexture": {"index": tex_eye_normal, "scale": 0.85},
+            "normalTexture": {"index": tex_eye_normal, "scale": 0.65},
             "doubleSided": False,
             "extensions": {
-                "KHR_materials_specular": {"specularFactor": 0.55},
+                "KHR_materials_specular": {"specularFactor": 0.04},
             },
             "extras": {
                 "ocularAtlas": "dual_polar_v1",
@@ -303,11 +319,19 @@ def _pack_refined_face_glb(
         },
         {
             "name": "Mouth",
-            "pbrMetallicRoughness": {
-                "baseColorTexture": {"index": tex_mouth},
-                "roughnessFactor": 0.72,
-                "metallicFactor": 0.0,
-            },
+            "pbrMetallicRoughness": (
+                {
+                    "baseColorTexture": {"index": tex_mouth},
+                    "roughnessFactor": 0.72,
+                    "metallicFactor": 0.0,
+                }
+                if tex_mouth is not None
+                else {
+                    "baseColorFactor": [0.76, 0.52, 0.50, 1.0],
+                    "roughnessFactor": 0.72,
+                    "metallicFactor": 0.0,
+                }
+            ),
             "doubleSided": False,
         },
     ]
@@ -347,9 +371,15 @@ def _pack_refined_face_glb(
         meshes.append(m_entry)
         nodes.append({"name": name, "mesh": m_idx})
 
-    # 1. GNM Head (skin)
-    p_s, n_s, uv_s, f_s, _ = _split_uv_section(v, nrm_all, faces[skin_f], topo.triangle_uvs[skin_f])
-    add_mesh_node("GNM Head", p_s, n_s, uv_s, f_s, 0)
+    # 1. GNM Head (skin) — preserve EXACT original TEXCOORD_0 & index layout (handles both 2048x2048 & 2048x3072 atlases!)
+    if skin_geom_orig is not None:
+        skin_remap, skin_uv_gltf, skin_idx_orig = skin_geom_orig
+        p_s = v[skin_remap].astype(np.float32)
+        n_s = nrm_all[skin_remap].astype(np.float32)
+        add_mesh_node("GNM Head", p_s, n_s, skin_uv_gltf.astype(np.float32), skin_idx_orig.astype(np.uint32), 0)
+    else:
+        p_s, n_s, uv_s, f_s, _ = _split_uv_section(v, nrm_all, faces[skin_f], topo.triangle_uvs[skin_f])
+        add_mesh_node("GNM Head", p_s, n_s, uv_s, f_s, 0)
 
     # 2. Eyes (dedicated dual-eye polar UV atlas!)
     eye_uv = dual_eye_uvs(topo, eye_f)
@@ -364,21 +394,24 @@ def _pack_refined_face_glb(
     f_c = c_inv.reshape(-1, 3).astype(np.uint32)
     add_mesh_node("Corneal surface", p_c, n_c, None, f_c, 2)
 
-    # 4. Mouth (preserve original mouth UVs & texture untouched!)
-    mouth_v_orig, mouth_uv_orig = mouth_uv_src
-    # Map mouth triangles to original mouth UV buffer via nearest vertex id matching
+    # 4. Mouth (preserve original mouth UVs/texture or vertex colors untouched!)
+    mouth_col_orig, mouth_uv_orig = mouth_uv_src
     mouth_faces_raw = faces[mouth_f]
     m_unique, m_inv = np.unique(mouth_faces_raw.reshape(-1), return_inverse=True)
     p_m = v[m_unique].astype(np.float32)
     n_m = nrm_all[m_unique].astype(np.float32)
     f_m = m_inv.reshape(-1, 3).astype(np.uint32)
-    if mouth_uv_orig is not None and len(mouth_uv_orig) == len(m_unique):
-        uv_m = mouth_uv_orig.astype(np.float32)
+    if tex_mouth is not None:
+        if mouth_uv_orig is not None and len(mouth_uv_orig) == len(m_unique):
+            uv_m = mouth_uv_orig.astype(np.float32)
+        else:
+            p_m, n_m, uv_m, f_m, _ = _split_uv_section(v, nrm_all, mouth_faces_raw, topo.triangle_uvs[mouth_f])
+        add_mesh_node("Mouth", p_m, n_m, uv_m, f_m, 3)
     else:
-        # Fallback: compute mouth UVs from template triangle_uvs
-        _, _, uv_m_alt, f_m_alt, _ = _split_uv_section(v, nrm_all, mouth_faces_raw, topo.triangle_uvs[mouth_f])
-        p_m, n_m, uv_m, f_m, _ = _split_uv_section(v, nrm_all, mouth_faces_raw, topo.triangle_uvs[mouth_f])
-    add_mesh_node("Mouth", p_m, n_m, uv_m, f_m, 3)
+        add_mesh_node("Mouth", p_m, n_m, None, f_m, 3)
+        if mouth_col_orig is not None and len(mouth_col_orig) == len(p_m):
+            col_acc = add_accessor(mouth_col_orig.astype("<f4"), "VEC4" if mouth_col_orig.shape[1] == 4 else "VEC3", 5126, target=34962)
+            meshes[-1]["primitives"][0]["attributes"]["COLOR_0"] = col_acc
 
     # 5+. Compatible Supplementary Ocular Meshes (Eyelashes, TearMeniscus)
     for aux in aux_meshes:
@@ -403,11 +436,14 @@ def _pack_refined_face_glb(
         if ext:
             mat["extensions"] = ext
         materials.append(mat)
+        # Flip V to glTF top-left UV origin so UV.y matches identically in Blender & Three.js!
+        aux_uv = aux.uvs.copy()
+        aux_uv[:, 1] = 1.0 - aux_uv[:, 1]
         add_mesh_node(
             aux.name,
             aux.vertices_m,
             aux.normals,
-            aux.uvs,
+            aux_uv,
             aux.triangles,
             mat_idx,
             extras={"ocularAuxiliary": aux.name},
@@ -438,6 +474,7 @@ def _pack_refined_face_glb(
                 "left": fits["left"].to_dict(),
                 "right": fits["right"].to_dict(),
                 "pupilMeta": pupil_meta,
+                "eyelidDiagnostics": eyelid_diag or {},
             }
         },
     }
@@ -481,23 +518,50 @@ def refine_job_eyes(
     pack = Pack(source_glb)
     topo = load_ocular_topology(head_npz)
     with np.load(Path(head_npz or HEAD), allow_pickle=False) as ref:
-        orig_vertices_m, _ = correspondence(pack, "face", ref, topo.groups)
+        orig_vertices_m, orig_maps = correspondence(pack, "face", ref, topo.groups)
 
-    # Extract original skin & mouth images and mouth UVs
-    skin_mat = pack.doc["materials"][pack.doc["meshes"][0]["primitives"][0]["material"]]
+    # Extract original GNM Head skin image, exact UV buffer, indices, and remap so both
+    # 2048x2048 (face.py) and 2048x3072 (portrait.py with ear tiles) atlases stay 100% exact!
+    skin_prim = pack.doc["meshes"][0]["primitives"][0]
+    skin_mat = pack.doc["materials"][skin_prim["material"]]
     skin_tex_idx = skin_mat["pbrMetallicRoughness"]["baseColorTexture"]["index"]
     skin_img_orig = _extract_glb_image(pack, pack.doc["textures"][skin_tex_idx]["source"])
+    skin_pos_key = skin_prim["attributes"]["POSITION"]
+    skin_remap = orig_maps[skin_pos_key].astype(np.int32)
+    skin_uv_acc = pack.doc["accessors"][skin_prim["attributes"]["TEXCOORD_0"]]
+    skin_uv_bv = pack.doc["bufferViews"][skin_uv_acc["bufferView"]]
+    skin_uv_off = skin_uv_bv.get("byteOffset", 0) + skin_uv_acc.get("byteOffset", 0)
+    skin_uv_orig = np.frombuffer(
+        pack.data, dtype="<f4", count=skin_uv_acc["count"] * 2, offset=skin_uv_off
+    ).reshape(-1, 2).copy()
+    skin_idx_orig = pack.read(skin_prim["indices"]).reshape(-1, 3).astype(np.uint32).copy()
+    skin_tri_uvs_gltf = skin_uv_orig[skin_idx_orig]  # (F_skin, 3, 2) in glTF UV coords!
 
     mouth_prim = pack.doc["meshes"][3]["primitives"][0]
-    mouth_mat = pack.doc["materials"][mouth_prim["material"]]
-    mouth_tex_idx = mouth_mat["pbrMetallicRoughness"]["baseColorTexture"]["index"]
-    mouth_img_orig = _extract_glb_image(pack, pack.doc["textures"][mouth_tex_idx]["source"])
-    mouth_uv_acc = pack.doc["accessors"][mouth_prim["attributes"]["TEXCOORD_0"]]
-    mouth_uv_bv = pack.doc["bufferViews"][mouth_uv_acc["bufferView"]]
-    mouth_uv_off = mouth_uv_bv.get("byteOffset", 0) + mouth_uv_acc.get("byteOffset", 0)
-    mouth_uv_orig = np.frombuffer(
-        pack.data, dtype="<f4", count=mouth_uv_acc["count"] * 2, offset=mouth_uv_off
-    ).reshape(-1, 2).copy()
+    mouth_img_orig: Image.Image | None = None
+    mouth_uv_orig: np.ndarray | None = None
+    mouth_col_orig: np.ndarray | None = None
+    if "material" in mouth_prim:
+        mouth_mat = pack.doc["materials"][mouth_prim["material"]]
+        m_tex_ref = mouth_mat.get("pbrMetallicRoughness", {}).get("baseColorTexture")
+        if m_tex_ref is not None:
+            mouth_img_orig = _extract_glb_image(pack, pack.doc["textures"][m_tex_ref["index"]]["source"])
+    if "TEXCOORD_0" in mouth_prim["attributes"]:
+        mouth_uv_acc = pack.doc["accessors"][mouth_prim["attributes"]["TEXCOORD_0"]]
+        mouth_uv_bv = pack.doc["bufferViews"][mouth_uv_acc["bufferView"]]
+        mouth_uv_off = mouth_uv_bv.get("byteOffset", 0) + mouth_uv_acc.get("byteOffset", 0)
+        mouth_uv_orig = np.frombuffer(
+            pack.data, dtype="<f4", count=mouth_uv_acc["count"] * 2, offset=mouth_uv_off
+        ).reshape(-1, 2).copy()
+    if "COLOR_0" in mouth_prim["attributes"]:
+        col_acc = pack.doc["accessors"][mouth_prim["attributes"]["COLOR_0"]]
+        col_bv = pack.doc["bufferViews"][col_acc["bufferView"]]
+        col_off = col_bv.get("byteOffset", 0) + col_acc.get("byteOffset", 0)
+        n_comp = 4 if col_acc["type"] == "VEC4" else 3
+        if col_acc["componentType"] == 5126:
+            mouth_col_orig = np.frombuffer(pack.data, dtype="<f4", count=col_acc["count"] * n_comp, offset=col_off).reshape(-1, n_comp).copy()
+        elif col_acc["componentType"] == 5121:
+            mouth_col_orig = (np.frombuffer(pack.data, dtype="u1", count=col_acc["count"] * n_comp, offset=col_off).reshape(-1, n_comp).astype(np.float32) / 255.0)
 
     # 1. Character-specific multi-view eye landmark & appearance fitting (Section 2)
     fits = fit_character_eyes(orig_vertices_m, job_dir=job, head_npz=head_npz)
@@ -529,34 +593,80 @@ def refine_job_eyes(
         skin_img_orig,
         topo,
         strength=cfg.texture_cleanup,
+        skin_tri_uvs_gltf=skin_tri_uvs_gltf,
     )
 
     # 5. Build 4 independent nonlinear radial pupil dilation/constriction morph targets (Section 6)
     pupil_deltas, pupil_meta = build_pupil_morph_targets(refined_m, fits, head_npz=head_npz)
 
-    # Apply initial manual pupil diameters to neutral mesh if explicitly requested?
-    # Keep neutral mesh at fitted neutral pupil diameter so morph targets stay strictly symmetric & clean;
-    # Studio UI / rig applies manual pupil diameters live via the morph weights!
-    if cfg.pupil_left_mm is None:
-        cfg.pupil_left_mm = pupil_meta["left"]["neutral_pupil_diameter_mm"]
-    if cfg.pupil_right_mm is None:
-        cfg.pupil_right_mm = pupil_meta["right"]["neutral_pupil_diameter_mm"]
+    # 5b. Build anatomical curved eyelid blink, gaze-follow, squint, collision proxy & 9 combination correctives!
+    eyelid_sys = build_eyelid_deformation_system(
+        refined_m,
+        fits,
+        head_npz=head_npz,
+        upper_blink_ratio=cfg.upper_blink_ratio,
+    )
+    eyelid_deltas = eyelid_sys["eyelid_deltas_m"]
+    combo_correctives = eyelid_sys["combination_correctives_m"]
+    eyelid_diag = eyelid_sys["diagnostics"]
+    proxies = eyelid_sys["proxies"]
 
-    # 6. Construct barycentrically attached 3D eyelashes & tear meniscus/caruncle (Sections 11 & 12)
+    # 6. Build character-fitted anatomical 3D eyelashes (barycentric roots + tangent-frame transport + collision!)
     aux_meshes: list[BarycentricMesh] = []
+    lash_rig: EyelashRigData | None = None
+    lash_morph_deltas: dict[str, np.ndarray] = {}
+    lash_pose_metrics: dict[str, Any] = {}
     if cfg.include_eyelashes:
-        lashes = build_barycentric_eyelashes(
+        lash_rig = build_anatomical_eyelash_rig(
             refined_m,
             fits,
+            proxies,
+            job_dir=job,
             head_npz=head_npz,
             density_scale=cfg.lash_density,
             length_scale=cfg.lash_length,
             seed=seed_int + 7,
         )
-        aux_meshes.append(lashes)
+        aux_meshes.append(lash_rig.neutral_mesh)
+        # Precompute rotation-transported, length-preserving, collision-solved lash morph deltas
+        # for EVERY eyelid morph target and combination corrective!
+        base_lash_v = lash_rig.neutral_mesh.vertices_m.astype(np.float64)
+        for ename, edelta in eyelid_deltas.items():
+            # Apply rotating gaze axis for gaze-follow targets
+            g_axes = None
+            if "GazeUp" in ename:
+                g_axes = {s: proxies[s].rotated_axis(-20.0, 0.0) for s in ("left", "right")}
+            elif "GazeDown" in ename:
+                g_axes = {s: proxies[s].rotated_axis(22.0, 0.0) for s in ("left", "right")}
+            lv, _, lmet = evaluate_lashes_on_deformed_head(
+                lash_rig, refined_m, refined_m + edelta, proxies, head_npz=head_npz, gaze_axes=g_axes
+            )
+            lash_morph_deltas[ename] = (lv.astype(np.float64) - base_lash_v).astype(np.float32)
+            lash_pose_metrics[ename] = lmet
+        for cname, cdelta in combo_correctives.items():
+            lv, _, lmet = evaluate_lashes_on_deformed_head(
+                lash_rig, refined_m, refined_m + cdelta, proxies, head_npz=head_npz
+            )
+            lash_morph_deltas[cname] = (lv.astype(np.float64) - base_lash_v).astype(np.float32)
+            lash_pose_metrics[cname] = lmet
+
+        # Re-run skin cleanup with detected eyeliner preservation so dramatic eyeliner stays crisp!
+        skin_clean_img, clean_metrics = clean_eye_region_skin_texture(
+            skin_img_orig,
+            topo,
+            strength=cfg.texture_cleanup,
+            skin_tri_uvs_gltf=skin_tri_uvs_gltf,
+            preserve_eyeliner=lash_rig.profile.eyeliner_detected,
+        )
+
     if cfg.include_tear_meniscus:
         meniscus = build_tear_meniscus_and_caruncle(refined_m, fits, head_npz=head_npz)
         aux_meshes.append(meniscus)
+
+    if cfg.pupil_left_mm is None:
+        cfg.pupil_left_mm = pupil_meta["left"]["neutral_pupil_diameter_mm"]
+    if cfg.pupil_right_mm is None:
+        cfg.pupil_right_mm = pupil_meta["right"]["neutral_pupil_diameter_mm"]
 
     # 7. Pack refined export-ready GLB
     glb_bytes = _pack_refined_face_glb(
@@ -565,11 +675,13 @@ def refine_job_eyes(
         eye_albedo_img,
         eye_normal_img,
         mouth_img_orig,
-        (None, mouth_uv_orig),
+        (mouth_col_orig, mouth_uv_orig),
         aux_meshes,
         fits,
         cfg,
         pupil_meta,
+        eyelid_diag=eyelid_diag,
+        skin_geom_orig=(skin_remap, skin_uv_orig, skin_idx_orig),
         head_npz=head_npz,
     )
     tmp_glb = job / ".model-eye.glb.tmp"
@@ -594,12 +706,36 @@ def refine_job_eyes(
     }
     for pname in PUPIL_TARGET_NAMES:
         npz_payload[f"pupil_{pname}"] = pupil_deltas[pname]
+    eyelid_all_names = list(EYELID_MORPH_NAMES) + list(COMBINATION_CORRECTIVE_NAMES)
+    npz_payload["eyelid_target_names"] = np.asarray(eyelid_all_names, dtype="<U48")
+    for ename in EYELID_MORPH_NAMES:
+        npz_payload[f"eyelid_{ename}"] = eyelid_deltas[ename]
+    for cname in COMBINATION_CORRECTIVE_NAMES:
+        npz_payload[f"eyelid_{cname}"] = combo_correctives[cname]
+    # Store stable anatomical region masks for reuse
+    for side in ("left", "right"):
+        reg = eyelid_sys["regions"][side]
+        npz_payload[f"eyelid_{side}_upper_influence"] = reg.upper_influence.astype(np.float32)
+        npz_payload[f"eyelid_{side}_lower_influence"] = reg.lower_influence.astype(np.float32)
+        npz_payload[f"eyelid_{side}_upper_margin"] = reg.upper_margin.astype(np.int32)
+        npz_payload[f"eyelid_{side}_lower_margin"] = reg.lower_margin.astype(np.int32)
     aux_names = []
     for aux in aux_meshes:
         aux_names.append(aux.name)
         npz_payload[f"aux_{aux.name}_parent_tris"] = aux.parent_tris
         npz_payload[f"aux_{aux.name}_bary_coords"] = aux.bary_coords
         npz_payload[f"aux_{aux.name}_local_offsets_m"] = aux.local_offsets_m
+    if lash_rig is not None:
+        # Store complete per-strand anatomical lash attachment + LOD + collision-solved morph deltas
+        npz_payload["lash_strand_tri_idx"] = lash_rig.strand_tri_idx
+        npz_payload["lash_strand_bary"] = lash_rig.strand_bary.astype(np.float32)
+        npz_payload["lash_strand_neutral_frame"] = lash_rig.strand_neutral_frame.astype(np.float32)
+        npz_payload["lash_strand_local_curve_m"] = lash_rig.strand_local_curve_m.astype(np.float32)
+        npz_payload["lash_strand_curvature"] = lash_rig.strand_curvature
+        npz_payload["lash_strand_length_mm"] = lash_rig.strand_length_mm
+        npz_payload["lash_strand_lod_keep"] = lash_rig.strand_lod_keep
+        for mname, ldelta in lash_morph_deltas.items():
+            npz_payload[f"aux_Eyelashes_eyelid_{mname}"] = ldelta
     npz_payload["aux_names"] = np.asarray(aux_names, dtype="<U32")
     np.savez_compressed(job / "eye-refinement.npz", **npz_payload)
 
@@ -614,6 +750,10 @@ def refine_job_eyes(
         "geometry_metrics": geom_metrics,
         "texture_cleanup": clean_metrics,
         "pupil_targets": pupil_meta,
+        "eyelid_diagnostics": eyelid_diag,
+        "eyelid_targets": eyelid_all_names,
+        "eyelash_audit": lash_rig.audit if lash_rig is not None else None,
+        "eyelash_metrics": lash_pose_metrics,
         "auxiliary_meshes": {
             aux.name: {"vertices": int(len(aux.vertices_m)), "triangles": int(len(aux.triangles))}
             for aux in aux_meshes

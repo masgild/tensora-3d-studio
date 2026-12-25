@@ -307,16 +307,28 @@ def build(
         names=expr+ref['identity_names'].tolist()
         pupil_names=[]
         pupil_deltas=[]
+        eyelid_names=[]
+        eyelid_deltas=[]
         if eye_ref is not None:
             for pname in ('eyePupilDilateLeft','eyePupilConstrictLeft','eyePupilDilateRight','eyePupilConstrictRight'):
                 k='pupil_'+pname
                 if k in eye_ref:
                     pupil_names.append(pname)
                     pupil_deltas.append(eye_ref[k].astype('<f4'))
+            if 'eyelid_target_names' in eye_ref:
+                for ename in eye_ref['eyelid_target_names'].tolist():
+                    k='eyelid_'+str(ename)
+                    if k in eye_ref:
+                        eyelid_names.append(str(ename))
+                        eyelid_deltas.append(eye_ref[k].astype('<f4'))
         if pupil_names:
             meta['pupilTargetStart']=len(names)
             meta['pupilTargetNames']=list(pupil_names)
             names=names+pupil_names
+        if eyelid_names:
+            meta['eyelidTargetStart']=len(names)
+            meta['eyelidTargetNames']=list(eyelid_names)
+            names=names+eyelid_names
         require(len(set(names))==len(names))
         meta.update(groupNames=group_names,groups=pack.block(group),nativeCount=len(full),expressionCount=len(expr),
                     parts=ref['mesh_component_names'].tolist(),maps={})
@@ -346,17 +358,25 @@ def build(
             p0=m['primitives'][0]
             pos_key=p0['attributes']['POSITION']
             vcount=pack.doc['accessors'][pos_key]['count']
-            ji=np.zeros((vcount,4),dtype='u1');ji[:,0]=head_joint_idx
-            wt=np.zeros((vcount,4),dtype='<f4');wt[:,0]=1.0
-            a_attrs={'JOINTS_0':pack.attr(ji,'VEC4',5121),'WEIGHTS_0':pack.attr(wt,'VEC4')}
             pt_k=f'aux_{aux_name}_parent_tris'
             bc_k=f'aux_{aux_name}_bary_coords'
             if eye_ref is not None and pt_k in eye_ref and bc_k in eye_ref and len(eye_ref[pt_k])==vcount:
                 p_tris=head_tris[eye_ref[pt_k].astype(np.int32)]
                 b_w=eye_ref[bc_k].astype(np.float32)
+                # Transfer exact barycentric skinning weights from supporting eyelid triangle!
+                w_tri=(b_w[:,0:1]*skin[:,p_tris[:,0]].T+b_w[:,1:2]*skin[:,p_tris[:,1]].T+b_w[:,2:3]*skin[:,p_tris[:,2]].T)
+                w_sum=np.maximum(w_tri.sum(axis=1,keepdims=True),1e-8)
+                w_tri=w_tri/w_sum
+                ix_a=np.argsort(-w_tri,axis=1,kind='stable')[:,:4]
+                wt_a=np.take_along_axis(w_tri,ix_a,axis=1).astype('<f4')
+                ji_a=np.where(wt_a>0,ix_a,0).astype('u1')
+                a_attrs={'JOINTS_0':pack.attr(ji_a,'VEC4',5121),'WEIGHTS_0':pack.attr(wt_a,'VEC4')}
             else:
                 p_tris=None;b_w=None
-            aux_sets[pos_key]=(a_attrs,[],vcount,p_tris,b_w)
+                ji=np.zeros((vcount,4),dtype='u1');ji[:,0]=head_joint_idx
+                wt=np.zeros((vcount,4),dtype='<f4');wt[:,0]=1.0
+                a_attrs={'JOINTS_0':pack.attr(ji,'VEC4',5121),'WEIGHTS_0':pack.attr(wt,'VEC4')}
+            aux_sets[pos_key]=(a_attrs,[],vcount,p_tris,b_w,aux_name)
         if aux_mesh_indices:
             meta['auxMeshIndices']=aux_mesh_indices
         # Keep every expression delta and transport arm/hand shape directions to T-pose.
@@ -380,7 +400,7 @@ def build(
                 for key,remap in maps.items():
                     ai=pack.attr(v[remap].astype('<f4'),'VEC3',morph=True)
                     sets[key][1].append({'POSITION':ai})
-                for pos_key,(_,a_targets,vcount,p_tris,b_w) in aux_sets.items():
+                for pos_key,(_,a_targets,vcount,p_tris,b_w,_) in aux_sets.items():
                     if p_tris is not None:
                         dv=(b_w[:,0:1]*v[p_tris[:,0]]+b_w[:,1:2]*v[p_tris[:,1]]+b_w[:,2:3]*v[p_tris[:,2]]).astype('<f4')
                     else:
@@ -390,8 +410,22 @@ def build(
             for key,remap in maps.items():
                 ai=pack.attr(pv[remap].astype('<f4'),'VEC3',morph=True)
                 sets[key][1].append({'POSITION':ai})
-            for pos_key,(_,a_targets,vcount,_,_) in aux_sets.items():
+            for pos_key,(_,a_targets,vcount,_,_,_) in aux_sets.items():
                 a_targets.append({'POSITION':pack.attr(np.zeros((vcount,3),dtype='<f4'),'VEC3',morph=True)})
+        for ename,ev in zip(eyelid_names,eyelid_deltas):
+            for key,remap in maps.items():
+                ai=pack.attr(ev[remap].astype('<f4'),'VEC3',morph=True)
+                sets[key][1].append({'POSITION':ai})
+            for pos_key,(_,a_targets,vcount,p_tris,b_w,aux_name) in aux_sets.items():
+                pre_k=f'aux_{aux_name}_eyelid_{ename}'
+                if eye_ref is not None and pre_k in eye_ref and len(eye_ref[pre_k])==vcount:
+                    # Use rotation-transported, length-preserving, collision-solved lash morph delta!
+                    dv=eye_ref[pre_k].astype('<f4')
+                elif p_tris is not None:
+                    dv=(b_w[:,0:1]*ev[p_tris[:,0]]+b_w[:,1:2]*ev[p_tris[:,1]]+b_w[:,2:3]*ev[p_tris[:,2]]).astype('<f4')
+                else:
+                    dv=np.zeros((vcount,3),dtype='<f4')
+                a_targets.append({'POSITION':pack.attr(dv,'VEC3',morph=True)})
         for m in pack.doc['meshes']:
             m.setdefault('extras',{})['targetNames']=names
             m['weights']=[0]*len(names)
